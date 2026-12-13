@@ -1,0 +1,6 @@
+{
+  "name": "SIM-BAER",
+  "description": "Sistem Informasi Berita Acara & Error Report untuk audit keuangan, koreksi jurnal, dan persetujuan berjenjang.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
