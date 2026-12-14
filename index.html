@@ -335,10 +335,26 @@
         password: "FinMgr#2026",
         fullName: "Manajer Keuangan",
         position: "Manajer Keuangan",
+        nik: "",
         role: "Manajer",
         branchAccessLabel: "Semua Cabang",
         branches: ALL_BRANCHES,
       },
+    ];
+
+    const DEFAULT_BA_ACCOUNTS = [
+      { codeName: "Kas", category: "Neraca" },
+      { codeName: "Bank", category: "Neraca" },
+      { codeName: "Persd.", category: "Neraca" },
+      { codeName: "Piutang Siswa", category: "Neraca" },
+      { codeName: "Uang Muka Biaya", category: "Neraca" },
+      { codeName: "Pendapatan Offline periode", category: "Laba/Rugi" },
+      { codeName: "Pendapatan Online periode", category: "Laba/Rugi" },
+      { codeName: "Pendapatan Rombongan", category: "Laba/Rugi" },
+      { codeName: "Listrik Siswa", category: "Laba/Rugi" },
+      { codeName: "Listrik Staf dan Tutor", category: "Laba/Rugi" },
+      { codeName: "Listrik Operasional", category: "Laba/Rugi" },
+      { codeName: "Laba/Rugi Bersih", category: "Laba/Rugi" },
     ];
 
     // =========================================================================
@@ -349,6 +365,10 @@
       const r = typeof userOrRole === "string" ? userOrRole : (userOrRole && userOrRole.role);
       const norm = String(r || "").trim().toLowerCase();
       return norm === "manajer" || norm === "manager";
+    }
+
+    function isInternPosition(position) {
+      return String(position || "").trim().toLowerCase().includes("magang");
     }
 
     function normalizeRole(role) {
@@ -497,6 +517,66 @@
       }
       if (lang === "en") return isDebit ? "Debit" : "Credit";
       return isDebit ? "Debit" : "Kredit";
+    }
+
+    const BA_ACCOUNT_TRANSLATIONS = [
+      { id: "Kas", en: "Cash", aliases: ["Kas Tunai"] },
+      { id: "Bank", en: "Bank" },
+      { id: "Persd.", en: "Inventory", aliases: ["Persd", "Persediaan"] },
+      { id: "Piutang Siswa", en: "Student Receivables", aliases: ["Student Receivable"] },
+      { id: "Uang Muka Biaya", en: "Prepaid Expenses", aliases: ["Prepaid Expense", "Sewa Dibayar Dimuka", "Prepaid Rent"] },
+      { id: "Pendapatan Offline periode", en: "Offline Period Revenue", aliases: ["Pendapatan Offline Periode"] },
+      { id: "Pendapatan Online periode", en: "Online Period Revenue", aliases: ["Pendapatan Online Periode"] },
+      { id: "Pendapatan Rombongan", en: "Group Revenue", aliases: ["Group Income"] },
+      { id: "Listrik Siswa", en: "Student Electricity" },
+      { id: "Listrik Staf dan Tutor", en: "Staff and Tutor Electricity", aliases: ["Listrik Staf & Tutor", "Staff & Tutor Electricity"] },
+      { id: "Listrik Operasional", en: "Operational Electricity" },
+      { id: "Laba/Rugi Bersih", en: "Net Profit/Loss", aliases: ["Laba / Rugi Bersih", "Net Profit / Loss"] },
+      { id: "Kas Tunai Operasional Pare", en: "Pare Operational Cash" },
+      { id: "Pendapatan Program Reguler Pare", en: "Pare Regular Program Revenue" },
+    ];
+
+    function tAccountName(name, lang) {
+      const raw = String(name ?? "").trim();
+      if (!raw) return "";
+      const norm = raw.toLowerCase();
+      for (const entry of BA_ACCOUNT_TRANSLATIONS) {
+        const candidates = [entry.id, entry.en, ...(entry.aliases || [])];
+        if (candidates.some((c) => c.toLowerCase() === norm)) {
+          return lang === "en" ? entry.en : entry.id;
+        }
+      }
+      if (lang === "en") {
+        let translated = raw;
+        const phraseMap = [
+          [/\bPendapatan Offline periode\b/gi, "Offline Period Revenue"],
+          [/\bPendapatan Online periode\b/gi, "Online Period Revenue"],
+          [/\bPendapatan Rombongan\b/gi, "Group Revenue"],
+          [/\bUang Muka Biaya\b/gi, "Prepaid Expenses"],
+          [/\bPiutang Siswa\b/gi, "Student Receivables"],
+          [/\bListrik Staf dan Tutor\b/gi, "Staff and Tutor Electricity"],
+          [/\bListrik Operasional\b/gi, "Operational Electricity"],
+          [/\bListrik Siswa\b/gi, "Student Electricity"],
+          [/\bLaba\s*\/\s*Rugi Bersih\b/gi, "Net Profit/Loss"],
+          [/\bSewa Dibayar Dimuka\b/gi, "Prepaid Rent"],
+          [/\bPersediaan\b|\bPersd\.?/gi, "Inventory"],
+          [/\bPendapatan\b/gi, "Revenue"],
+          [/\bBiaya\b|\bBeban\b/gi, "Expense"],
+          [/\bPiutang\b/gi, "Receivables"],
+          [/\bHutang\b|\bUtang\b/gi, "Payables"],
+          [/\bKas\b/gi, "Cash"],
+          [/\bSiswa\b/gi, "Student"],
+          [/\bStaf\b/gi, "Staff"],
+          [/\bListrik\b/gi, "Electricity"],
+          [/\bOperasional\b/gi, "Operational"],
+          [/\bPeriode\b/gi, "Period"],
+        ];
+        for (const [rx, rep] of phraseMap) {
+          translated = translated.replace(rx, rep);
+        }
+        return translated;
+      }
+      return raw;
     }
 
     // =========================================================================
@@ -773,17 +853,19 @@
       return Array.isArray(user.branches) ? user.branches : [];
     }
 
-    function resolveUserProfileByUsername(accounts, username, fallbackName, fallbackPosition) {
+    function resolveUserProfileByUsername(accounts, username, fallbackName, fallbackPosition, fallbackNik) {
       const acc = (accounts || []).find((a) => a.username === username);
       if (acc) {
         return {
           fullName: acc.fullName,
           position: acc.position || (isManagerRole(acc) ? "Manajer Keuangan" : "Staf Keuangan"),
+          nik: String(acc.nik || fallbackNik || "").trim(),
         };
       }
       return {
         fullName: fallbackName || username || "-",
         position: fallbackPosition || "Staf Keuangan",
+        nik: String(fallbackNik || "").trim(),
       };
     }
 
@@ -824,6 +906,7 @@
       const username = String(payload?.username || "").trim();
       const password = String(payload?.password || "");
       const position = String(payload?.position || "").trim();
+      const nik = String(payload?.nik || "").trim();
       const validPositions = ["Manajer Keuangan", ...STAFF_POSITIONS];
 
       if (!fullName) {
@@ -840,6 +923,9 @@
       }
       if (!validPositions.includes(position)) {
         return { ok: false, error: isEn ? "Invalid user position/category." : "Posisi / kategori pengguna tidak valid." };
+      }
+      if (payload?.strictNik && !isInternPosition(position) && !nik) {
+        return { ok: false, error: isEn ? "Employee ID (NIK) is required for non-intern positions." : "NIK wajib diisi untuk posisi non-magang." };
       }
 
       const role = position === "Manajer Keuangan" ? CANONICAL_ROLES.MANAGER : CANONICAL_ROLES.STAFF;
@@ -859,6 +945,7 @@
         password,
         fullName,
         position,
+        nik,
         role,
         branchAccessLabel: isManagerRole(role) ? "Semua Cabang" : branches.join(", "),
         branches,
@@ -951,6 +1038,532 @@
       };
     }
 
+    function isReportLocked(report) {
+      if (!report || typeof report !== "object") return false;
+      const st = normalizeStatus(report.status, report.kind);
+      if (report.kind === "BA") return st === "Disetujui";
+      if (report.kind === "ER") return st === "Selesai";
+      return false;
+    }
+
+    function unlockReportToRevision(reportsByUser, reportId, ownerUsername, managerUser, customNote) {
+      if (!isManagerRole(managerUser)) {
+        return { ok: false, error: "Hanya Manajer Keuangan yang dapat membuka kunci dokumen." };
+      }
+      const nextStore = {};
+      let targetOwner = ownerUsername;
+      for (const k of Object.keys(reportsByUser || {})) {
+        nextStore[k] = Array.isArray(reportsByUser[k]) ? reportsByUser[k].map((r) => ({ ...r })) : [];
+      }
+      if (!targetOwner || !Array.isArray(nextStore[targetOwner]) || !nextStore[targetOwner].some((r) => r.id === reportId)) {
+        targetOwner = Object.keys(nextStore).find((k) => nextStore[k].some((r) => r.id === reportId)) || "";
+      }
+      if (!targetOwner) {
+        return { ok: false, error: "Dokumen tidak ditemukan." };
+      }
+      const list = nextStore[targetOwner];
+      const idx = list.findIndex((r) => r.id === reportId);
+      if (idx < 0) {
+        return { ok: false, error: "Dokumen tidak ditemukan." };
+      }
+      const nowIso = new Date().toISOString();
+      const updated = {
+        ...list[idx],
+        status: "Revisi",
+        unlockedBy: managerUser.fullName || managerUser.username,
+        unlockedAt: nowIso,
+        updatedAt: nowIso,
+      };
+      if (typeof customNote === "string" && customNote.trim()) {
+        updated.managerNotes = customNote.trim();
+      }
+      list[idx] = updated;
+      return { ok: true, reportsByUser: nextStore, updatedReport: updated, owner: targetOwner };
+    }
+
+    function getStaffRevisionCounts(reportsByUser, user) {
+      if (!user || isManagerRole(user)) {
+        return { er: 0, ba: 0, total: 0 };
+      }
+      const list = Array.isArray((reportsByUser || {})[user.username]) ? reportsByUser[user.username] : [];
+      let er = 0;
+      let ba = 0;
+      for (const rep of list) {
+        if (!rep) continue;
+        const st = normalizeStatus(rep.status, rep.kind);
+        if (st === "Revisi") {
+          if (rep.kind === "ER") er += 1;
+          else if (rep.kind === "BA") ba += 1;
+        }
+      }
+      return { er, ba, total: er + ba };
+    }
+
+    function extractErrorReportMonth(rep) {
+      if (!rep || typeof rep !== "object") return "";
+      const dr = String(rep.dateReport || "").trim();
+      const m1 = /^(\d{4}-\d{2})/.exec(dr);
+      if (m1) return m1[1];
+      const doc = String(rep.docNumber || "").trim();
+      const m2 = /^ER-(\d{4})-(\d{2})-\d+/.exec(doc);
+      if (m2) return `${m2[1]}-${m2[2]}`;
+      const ca = String(rep.createdAt || "").trim();
+      const m3 = /^(\d{4}-\d{2})/.exec(ca);
+      return m3 ? m3[1] : "";
+    }
+
+    function countErrorReportsByMonth(reports, monthYm, lang = "id") {
+      const targetMonth = /^\d{4}-\d{2}$/.test(String(monthYm || "").trim())
+        ? String(monthYm).trim()
+        : currentMonthISO();
+      const list = Array.isArray(reports) ? reports : [];
+      let count = 0;
+      for (const r of list) {
+        if (!r || r.kind !== "ER") continue;
+        if (extractErrorReportMonth(r) === targetMonth) {
+          count += 1;
+        }
+      }
+      const periodInfo = parseAccountingPeriod(targetMonth, `${targetMonth}-01`, lang);
+      return {
+        month: targetMonth,
+        monthLabel: periodInfo.label,
+        count,
+      };
+    }
+
+    function validateErrorReportBalance(report) {
+      const rows = Array.isArray(report && report.rows) ? report.rows : [];
+      const rowDetails = [];
+      const errorMessagesId = [];
+      const errorMessagesEn = [];
+
+      if (rows.length === 0) {
+        errorMessagesId.push("Minimal harus ada 1 baris transaksi pada Laporan Kesalahan.");
+        errorMessagesEn.push("At least 1 transaction row is required in the Error Report.");
+      }
+
+      rows.forEach((row, idx) => {
+        const errEntries = Array.isArray(row && row.errorEntries) ? row.errorEntries : [];
+        const corrEntries = Array.isArray(row && row.correctionEntries) ? row.correctionEntries : [];
+
+        let errDebit = 0;
+        let errCredit = 0;
+        for (const e of errEntries) {
+          const amt = parseCurrencyInput(e && e.amount);
+          if (String((e && e.pos) || "").toLowerCase() === "debit") errDebit += amt;
+          else errCredit += amt;
+        }
+
+        let corrDebit = 0;
+        let corrCredit = 0;
+        for (const e of corrEntries) {
+          const amt = parseCurrencyInput(e && e.amount);
+          if (String((e && e.pos) || "").toLowerCase() === "debit") corrDebit += amt;
+          else corrCredit += amt;
+        }
+
+        const errDiff = Math.abs(errDebit - errCredit);
+        const corrDiff = Math.abs(corrDebit - corrCredit);
+        const errHasAmount = errDebit > 0 || errCredit > 0;
+        const corrHasAmount = corrDebit > 0 || corrCredit > 0;
+        const errBalanced = errDebit === errCredit && errHasAmount;
+        const corrBalanced = corrDebit === corrCredit && corrDebit > 0;
+
+        rowDetails.push({
+          rowIndex: idx,
+          errDebit,
+          errCredit,
+          errDiff,
+          errHasAmount,
+          errBalanced,
+          corrDebit,
+          corrCredit,
+          corrDiff,
+          corrHasAmount,
+          corrBalanced,
+        });
+
+        if (corrDebit !== corrCredit) {
+          errorMessagesId.push(
+            `Jurnal Koreksi Baris #${idx + 1} belum balance: Debit ${formatCurrencyIDR(corrDebit)} vs Kredit ${formatCurrencyIDR(corrCredit)} (Selisih ${formatCurrencyIDR(corrDiff)}).`
+          );
+          errorMessagesEn.push(
+            `Correction Journal Row #${idx + 1} is unbalanced: Debit ${formatCurrencyIDR(corrDebit)} vs Credit ${formatCurrencyIDR(corrCredit)} (Diff ${formatCurrencyIDR(corrDiff)}).`
+          );
+        } else if (corrDebit <= 0) {
+          errorMessagesId.push(
+            `Jurnal Koreksi Baris #${idx + 1} belum memiliki nominal Debit & Kredit yang valid.`
+          );
+          errorMessagesEn.push(
+            `Correction Journal Row #${idx + 1} has no valid Debit & Credit amounts yet.`
+          );
+        }
+      });
+
+      return {
+        ok: errorMessagesId.length === 0,
+        rows: rowDetails,
+        errorMessagesId,
+        errorMessagesEn,
+      };
+    }
+
+    function computeMonthlyAccountMatrix(reportsOrAll, options = {}) {
+      const branch = options.branch || "ALL";
+      const category = options.category || "ALL";
+      const allowedBranches = Array.isArray(options.allowedBranches) && options.allowedBranches.length > 0
+        ? options.allowedBranches
+        : ALL_BRANCHES;
+      const allReports = Array.isArray(reportsOrAll) ? reportsOrAll : [];
+      const baReports = allReports.filter((r) => r && r.kind === "BA");
+
+      const yearSet = new Set();
+      for (const r of baReports) {
+        const p = String(r.accountingPeriod || r.dateReport || "").trim();
+        const ym = /^(\d{4})/.exec(p);
+        if (ym) yearSet.add(ym[1]);
+      }
+      const serverMatrix = Array.isArray(options.serverMatrix) ? options.serverMatrix : null;
+      if (serverMatrix) {
+        for (const row of serverMatrix) {
+          if (row && row.year) yearSet.add(String(row.year));
+        }
+      }
+      if (yearSet.size === 0) yearSet.add(String(new Date().getFullYear()));
+      const availableYears = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+      const selectedYear = options.year !== undefined && options.year !== "" ? String(options.year) : availableYears[0];
+
+      const defaultOrderMap = new Map();
+      DEFAULT_BA_ACCOUNTS.forEach((item, idx) => {
+        defaultOrderMap.set(`${item.category}||${item.codeName.toLowerCase()}`, idx);
+      });
+
+      const grouped = new Map();
+      const addValue = (catRaw, nameRaw, monthIdx, amt) => {
+        const codeName = tAccountName(nameRaw, "id");
+        if (!codeName) return;
+        const cat = catRaw === "Laba/Rugi" ? "Laba/Rugi" : "Neraca";
+        if (category !== "ALL" && cat !== category) return;
+        const key = `${cat}||${codeName.toLowerCase()}`;
+        if (!grouped.has(key)) {
+          grouped.set(key, {
+            category: cat,
+            codeName,
+            months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            total: 0,
+          });
+        }
+        const entry = grouped.get(key);
+        const val = Number(amt) || 0;
+        entry.months[monthIdx] += val;
+        entry.total += val;
+      };
+
+      const useServer = Boolean(options.useServerMatrix && serverMatrix && serverMatrix.length > 0);
+      if (useServer) {
+        for (const item of serverMatrix) {
+          if (!item) continue;
+          const itemBranch = item.branch === "Pare Offline" || item.branch === "Pare Online" ? "Pare" : String(item.branch || "Pare");
+          if (!allowedBranches.includes(itemBranch)) continue;
+          if (branch !== "ALL" && itemBranch !== branch) continue;
+          if (selectedYear && selectedYear !== "ALL" && String(item.year || "") !== selectedYear) continue;
+          const months = Array.isArray(item.months) ? item.months : [];
+          for (let m = 0; m < 12; m++) {
+            addValue(item.category, item.codeName, m, months[m] || 0);
+          }
+        }
+      } else {
+        for (const ba of baReports) {
+          const br = ba.branch === "Pare Offline" || ba.branch === "Pare Online" ? "Pare" : String(ba.branch || "Pare");
+          if (!allowedBranches.includes(br)) continue;
+          if (branch !== "ALL" && br !== branch) continue;
+          const period = String(ba.accountingPeriod || ba.dateReport || "").trim();
+          const pm = /^(\d{4})-(\d{2})/.exec(period);
+          if (!pm) continue;
+          const yr = pm[1];
+          const monthIdx = parseInt(pm[2], 10) - 1;
+          if (monthIdx < 0 || monthIdx > 11) continue;
+          if (selectedYear && selectedYear !== "ALL" && yr !== selectedYear) continue;
+
+          for (const acc of (ba.accounts || [])) {
+            if (!acc || !String(acc.codeName || "").trim()) continue;
+            addValue(acc.category, acc.codeName, monthIdx, parseCurrencyInput(acc.amount));
+          }
+        }
+      }
+
+      const rows = Array.from(grouped.values()).sort((a, b) => {
+        const keyA = `${a.category}||${a.codeName.toLowerCase()}`;
+        const keyB = `${b.category}||${b.codeName.toLowerCase()}`;
+        const ordA = defaultOrderMap.has(keyA) ? defaultOrderMap.get(keyA) : 9999;
+        const ordB = defaultOrderMap.has(keyB) ? defaultOrderMap.get(keyB) : 9999;
+        if (ordA !== ordB) return ordA - ordB;
+        if (a.category !== b.category) return a.category === "Neraca" ? -1 : 1;
+        return a.codeName.localeCompare(b.codeName);
+      });
+
+      const columnTotals = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      let grandTotal = 0;
+      for (const r of rows) {
+        for (let m = 0; m < 12; m++) {
+          columnTotals[m] += r.months[m];
+        }
+        grandTotal += r.total;
+      }
+
+      return {
+        year: selectedYear,
+        availableYears,
+        branch,
+        category,
+        rows,
+        columnTotals,
+        grandTotal,
+      };
+    }
+
+    function csvEscapeCell(val) {
+      const s = String(val ?? "");
+      if (/[",\r\n]/.test(s)) {
+        return `"${s.replace(/"/g, '""')}"`;
+      }
+      return s;
+    }
+
+    function matrixRowsToCSV(matrixResult, lang = "id") {
+      const monthNames = lang === "en"
+        ? ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+        : ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+      const headers = [
+        lang === "en" ? "Category" : "Kategori",
+        lang === "en" ? "Account Name" : "Nama Akun",
+        ...monthNames,
+        "Total",
+      ];
+      const lines = [headers.map(csvEscapeCell).join(",")];
+      const rows = (matrixResult && matrixResult.rows) ? matrixResult.rows : [];
+      for (const r of rows) {
+        const line = [
+          tCategory(r.category, lang),
+          tAccountName(r.codeName, lang),
+          ...(r.months || []).map((n) => String(Number(n) || 0)),
+          String(Number(r.total) || 0),
+        ];
+        lines.push(line.map(csvEscapeCell).join(","));
+      }
+      const totals = (matrixResult && matrixResult.columnTotals) ? matrixResult.columnTotals : Array(12).fill(0);
+      lines.push([
+        "",
+        lang === "en" ? "Grand Total" : "Total Keseluruhan",
+        ...totals.map((n) => String(Number(n) || 0)),
+        String(Number(matrixResult && matrixResult.grandTotal) || 0),
+      ].map(csvEscapeCell).join(","));
+      return "\uFEFF" + lines.join("\r\n");
+    }
+
+    function buildUpsertSyncPayload(appState, actor) {
+      const u = actor || (appState && appState.currentUser) || null;
+      const isManager = isManagerRole(u);
+      const allAccounts = Array.isArray(appState && appState.accounts) ? appState.accounts : [];
+      const reportsMap = (appState && appState.reportsByUser) || {};
+
+      const sanitizeAccount = ({ password, ...rest }) => rest;
+      const safeAccounts = isManager
+        ? allAccounts.map(sanitizeAccount)
+        : (u ? allAccounts.filter((a) => a.username === u.username).map(sanitizeAccount) : []);
+
+      let reportsToSend = [];
+      if (isManager) {
+        for (const owner of Object.keys(reportsMap)) {
+          if (Array.isArray(reportsMap[owner])) {
+            reportsToSend.push(...reportsMap[owner]);
+          }
+        }
+      } else if (u && Array.isArray(reportsMap[u.username])) {
+        reportsToSend = reportsMap[u.username].filter((r) => r && (!r.createdBy || r.createdBy === u.username));
+      }
+
+      return {
+        mode: "upsert",
+        action: "upsert",
+        syncedAt: new Date().toISOString(),
+        requestedBy: u ? u.username : "",
+        requestedRole: u ? u.role : "Staf",
+        isManager,
+        accounts: safeAccounts,
+        reports: reportsToSend.map((r) => JSON.parse(JSON.stringify(r))),
+      };
+    }
+
+    function safeParseRemoteJsonArray(val, fallback = []) {
+      if (Array.isArray(val)) return val;
+      if (typeof val === "string" && val.trim()) {
+        try {
+          const parsed = JSON.parse(val);
+          return Array.isArray(parsed) ? parsed : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+      return fallback;
+    }
+
+    function normalizeRemoteReportItem(item, kindHint) {
+      if (!item || typeof item !== "object") return null;
+      if (item.id && item.kind) {
+        return normalizeReportRecord(item);
+      }
+      // Support raw Google Sheets column header objects as fallback
+      const id = String(item.id || item["ID"] || "").trim();
+      if (!id) return null;
+      const kind = kindHint || (item["No. Surat"] || item.branch ? "BA" : "ER");
+      if (kind === "ER") {
+        const locDetail = String(item.locationDetail || item["Lokasi"] || "").trim();
+        const dsRaw = String(item.dataSources || item["Sumber Data"] || "").trim();
+        return normalizeReportRecord({
+          id,
+          kind: "ER",
+          docNumber: String(item.docNumber || item["No. Dokumen"] || "").trim(),
+          dateReport: String(item.dateReport || item["Tanggal Laporan"] || "").slice(0, 10),
+          type: String(item.type || item["Tipe"] || "KOREKSI JURNAL").trim(),
+          personInCharge: String(item.personInCharge || item["Penanggung Jawab"] || "").trim(),
+          createdByName: String(item.createdByName || item["Penanggung Jawab"] || "").trim(),
+          createdByPosition: String(item.createdByPosition || item["Posisi"] || "").trim(),
+          dataSources: Array.isArray(item.dataSources) ? item.dataSources : (dsRaw ? dsRaw.split(",").map((s) => s.trim()).filter(Boolean) : []),
+          locationTypes: Array.isArray(item.locationTypes) ? item.locationTypes : [],
+          locationDetail: locDetail,
+          description: String(item.description || item["Deskripsi"] || "").trim(),
+          status: String(item.status || item["Status"] || "Proses").trim(),
+          managerNotes: String(item.managerNotes || item["Catatan Manajer"] || "").trim(),
+          verifiedBy: String(item.verifiedBy || item["Diverifikasi Oleh"] || "").trim(),
+          verifiedAt: String(item.verifiedAt || item["Tanggal Verifikasi"] || "").trim(),
+          createdBy: String(item.createdBy || item["Dibuat Oleh (Akun)"] || "").trim(),
+          updatedAt: String(item.updatedAt || item["Diperbarui Pada"] || "").trim(),
+          rows: safeParseRemoteJsonArray(item.rows || item["Rincian Jurnal (JSON)"], []),
+        });
+      }
+      return normalizeReportRecord({
+        id,
+        kind: "BA",
+        docNumber: String(item.docNumber || item["No. Surat"] || "").trim(),
+        branch: String(item.branch || item["Cabang"] || "").trim(),
+        accountingPeriod: String(item.accountingPeriod || item["Periode Pembukuan"] || "").trim(),
+        dateReport: String(item.dateReport || item["Tanggal Laporan"] || "").slice(0, 10),
+        createdByName: String(item.createdByName || item["Dibuat Oleh"] || "").trim(),
+        createdByPosition: String(item.createdByPosition || item["Posisi"] || "").trim(),
+        status: String(item.status || item["Status"] || "Menunggu").trim(),
+        managerNotes: String(item.managerNotes || item["Catatan Manajer"] || "").trim(),
+        verifiedBy: String(item.verifiedBy || item["Diverifikasi Oleh"] || "").trim(),
+        verifiedAt: String(item.verifiedAt || item["Tanggal Verifikasi"] || "").trim(),
+        createdBy: String(item.createdBy || item["Dibuat Oleh (Akun)"] || "").trim(),
+        updatedAt: String(item.updatedAt || item["Diperbarui Pada"] || "").trim(),
+        accounts: safeParseRemoteJsonArray(item.accounts || item["Rincian Akun (JSON)"], []),
+        branchAnalyses: safeParseRemoteJsonArray(item.branchAnalyses || item["Analisa Cabang (JSON)"], []),
+        recommendations: safeParseRemoteJsonArray(item.recommendations || item["Saran Perbaikan (JSON)"], []),
+        exceptions: safeParseRemoteJsonArray(item.exceptions || item["Pengecualian (JSON)"], []),
+        archivedDocs: safeParseRemoteJsonArray(item.archivedDocs || item["Arsip Dokumen (JSON)"], []),
+      });
+    }
+
+    function mergePulledData(localState, remotePayload) {
+      const payload = remotePayload || {};
+      const localAccounts = Array.isArray(localState && localState.accounts) ? localState.accounts : [];
+      const localAccMap = new Map(localAccounts.map((a) => [a.username, a]));
+      const remoteAccountsRaw = Array.isArray(payload.accounts) ? payload.accounts : [];
+
+      for (const ra of remoteAccountsRaw) {
+        const username = String(ra.username || ra["Nama Pengguna"] || "").trim();
+        if (!username) continue;
+        const existing = localAccMap.get(username) || {};
+        const role = normalizeRole(ra.role || ra["Peran"] || existing.role);
+        const branchLabel = String(ra.branchAccessLabel || ra["Cakupan Cabang"] || existing.branchAccessLabel || "").trim();
+        const branches = Array.isArray(ra.branches)
+          ? ra.branches
+          : (isManagerRole(role) ? [...ALL_BRANCHES] : branchLabel.split(",").map((s) => s.trim()).filter(Boolean));
+        localAccMap.set(username, {
+          ...existing,
+          username,
+          fullName: String(ra.fullName || ra["Nama Lengkap"] || existing.fullName || username).trim(),
+          position: String(ra.position || ra["Kategori / Posisi"] || existing.position || "Staf Keuangan Cabang").trim(),
+          nik: String(ra.nik ?? ra["NIK"] ?? existing.nik ?? "").trim(),
+          role,
+          password: existing.password || "",
+          branches: isManagerRole(role) ? [...ALL_BRANCHES] : (branches.length ? branches : getDefaultBranchesForPosition(ra.position || existing.position)),
+          branchAccessLabel: isManagerRole(role) ? "Semua Cabang" : (branchLabel || branches.join(", ")),
+        });
+      }
+
+      const nextReportsByUser = {};
+      const localStore = (localState && localState.reportsByUser) || {};
+      const byIdMap = new Map();
+      for (const owner of Object.keys(localStore)) {
+        const list = Array.isArray(localStore[owner]) ? localStore[owner] : [];
+        for (const r of list) {
+          if (r && r.id) byIdMap.set(r.id, normalizeReportRecord(JSON.parse(JSON.stringify(r))));
+        }
+      }
+
+      const remoteList = [];
+      if (payload.reportsByUser && typeof payload.reportsByUser === "object") {
+        for (const owner of Object.keys(payload.reportsByUser)) {
+          const items = Array.isArray(payload.reportsByUser[owner]) ? payload.reportsByUser[owner] : [];
+          for (const it of items) {
+            const norm = normalizeRemoteReportItem(it, it && it.kind);
+            if (norm) remoteList.push(norm);
+          }
+        }
+      }
+      if (Array.isArray(payload.errorReports)) {
+        for (const it of payload.errorReports) {
+          const norm = normalizeRemoteReportItem(it, "ER");
+          if (norm) remoteList.push(norm);
+        }
+      }
+      if (Array.isArray(payload.beritaAcara)) {
+        for (const it of payload.beritaAcara) {
+          const norm = normalizeRemoteReportItem(it, "BA");
+          if (norm) remoteList.push(norm);
+        }
+      }
+      if (Array.isArray(payload.reports)) {
+        for (const it of payload.reports) {
+          const norm = normalizeRemoteReportItem(it, it && it.kind);
+          if (norm) remoteList.push(norm);
+        }
+      }
+
+      let mergedCount = 0;
+      for (const remoteRep of remoteList) {
+        const localRep = byIdMap.get(remoteRep.id);
+        if (!localRep) {
+          byIdMap.set(remoteRep.id, remoteRep);
+          mergedCount += 1;
+        } else {
+          const remoteTime = Date.parse(remoteRep.updatedAt || remoteRep.verifiedAt || 0) || 0;
+          const localTime = Date.parse(localRep.updatedAt || localRep.verifiedAt || 0) || 0;
+          const remoteHasMgrUpdate = Boolean(remoteRep.verifiedAt || remoteRep.managerNotes || isReportLocked(remoteRep) || normalizeStatus(remoteRep.status, remoteRep.kind) === "Revisi");
+          if (remoteTime >= localTime || remoteHasMgrUpdate) {
+            byIdMap.set(remoteRep.id, { ...localRep, ...remoteRep });
+            mergedCount += 1;
+          }
+        }
+      }
+
+      for (const rep of byIdMap.values()) {
+        const owner = rep.createdBy || "unknown";
+        if (!nextReportsByUser[owner]) nextReportsByUser[owner] = [];
+        nextReportsByUser[owner].push(rep);
+      }
+
+      return {
+        accounts: Array.from(localAccMap.values()),
+        reportsByUser: nextReportsByUser,
+        matrixBulanan: Array.isArray(payload.matrixBulanan) ? payload.matrixBulanan : null,
+        mergedCount,
+      };
+    }
+
     function stripCabangFromLocation(value) {
       if (!value) return "";
       return String(value)
@@ -993,18 +1606,17 @@
     }
 
     function buildBAOpeningSentence(dateStr, branch, lang = "id") {
-      const loc = branch || "Pare";
       if (lang === "en") {
         const d = formatDateByLang(dateStr, "en");
-        return `On this day, ${d.dayName}, ${d.formattedShort}, located in ${loc}, we the undersigned as the Accounting & Finance Team have conducted an examination, reconciliation, and evaluation of the financial statements along with supporting document completeness with the following work results:`;
+        return `On this day, ${d.dayName}, ${d.formattedShort}, we the undersigned as the Accounting & Finance Team have conducted an examination, reconciliation, and evaluation of the financial statements along with supporting document completeness with the following work results:`;
       }
       const d = formatIndonesianDateDetails(dateStr);
-      return `Pada hari ini, ${d.dayName}, tanggal ${d.displayWithTerbilang}, bertempat di ${loc}, kami yang bertanda tangan di bawah ini selaku Tim Akuntansi & Keuangan telah melaksanakan pemeriksaan, rekonsiliasi, dan evaluasi laporan keuangan serta kelengkapan dokumen pendukung dengan rincian hasil kerja sebagai berikut:`;
+      return `Pada hari ini, ${d.dayName}, tanggal ${d.displayWithTerbilang}, kami yang bertanda tangan di bawah ini selaku Tim Akuntansi & Keuangan telah melaksanakan pemeriksaan, rekonsiliasi, dan evaluasi laporan keuangan serta kelengkapan dokumen pendukung dengan rincian hasil kerja sebagai berikut:`;
     }
 
     function buildBAClosingSentence(lang = "id") {
       if (lang === "en") {
-        return "Thus this Official Report of Work Results is truthfully prepared based on available data and documents to be used accordingly as a basis for accountability and management evaluation.";
+        return "Thus this Accountability Report of Work Results is truthfully prepared based on available data and documents to be used accordingly as a basis for accountability and management evaluation.";
       }
       return "Demikian Berita Acara Hasil Kerja ini dibuat dengan sebenar-benarnya berdasarkan data dan dokumen yang tersedia untuk dapat dipergunakan sebagaimana mestinya sebagai bahan pertanggungjawaban dan evaluasi manajemen.";
     }
@@ -1069,7 +1681,7 @@
             accounts: [
               {
                 id: "acc-1",
-                codeName: "1101-01 Kas Tunai Operasional Pare",
+                codeName: "Kas Tunai Operasional Pare",
                 category: "Neraca",
                 amount: 42500000,
                 finding: "Hasil pemeriksaan kas sesuai dengan buku kas harian per 12 Desember 2026.",
@@ -1077,7 +1689,7 @@
               },
               {
                 id: "acc-2",
-                codeName: "4101-02 Pendapatan Program Reguler Pare",
+                codeName: "Pendapatan Program Reguler Pare",
                 category: "Laba/Rugi",
                 amount: 685400000,
                 finding: "Terdapat 2 bukti transfer siswa belum tercatat ke modul piutang.",
@@ -1186,7 +1798,7 @@
             accounts: [
               {
                 id: "acc-b1",
-                codeName: "1107-01 Sewa Dibayar Dimuka",
+                codeName: "Sewa Dibayar Dimuka",
                 category: "Neraca",
                 amount: 72000000,
                 finding: "Telah direklasifikasi dari beban sewa sekaligus menjadi aset lancar dibayar dimuka.",
@@ -1239,6 +1851,7 @@
                     password: legacyMgr.password || DEFAULT_ACCOUNTS[0].password,
                     fullName: legacyMgr.fullName || DEFAULT_ACCOUNTS[0].fullName,
                     position: legacyMgr.position || DEFAULT_ACCOUNTS[0].position,
+                    nik: legacyMgr.nik || DEFAULT_ACCOUNTS[0].nik || "",
                   }];
                 }
               }
@@ -1264,6 +1877,7 @@
             ...def,
             ...acc,
             role,
+            nik: String(acc.nik ?? def.nik ?? "").trim(),
             branches: isManagerRole(role) ? [...ALL_BRANCHES] : branches,
             branchAccessLabel: isManagerRole(role) ? "Semua Cabang" : branches.join(", "),
             position: acc.position || def.position || "Staf Keuangan Cabang",
@@ -1393,7 +2007,7 @@
       if (typeof document !== "undefined" && document.documentElement) {
         document.documentElement.lang = normalized;
         document.title = normalized === "en"
-          ? "SIM-BAER — Official Report & Error Report Information System"
+          ? "SIM-BAER — Accountability Report & Error Report Information System"
           : "SIM-BAER — Sistem Informasi Berita Acara & Laporan Kesalahan";
       }
       try {
@@ -1412,7 +2026,7 @@
       reportsByUser: loadReportsByUser(),
       parafs: loadParafs(),
       currentUser: null,
-      activeNav: "dashboard", // 'dashboard' | 'er' | 'ba' | 'profile'
+      activeNav: "dashboard", // 'dashboard' | 'er' | 'ba' | 'matrix' | 'profile'
       viewMode: "list", // 'list' | 'editor'
       editorTab: "form", // 'form' | 'print'
       draft: null,
@@ -1422,6 +2036,14 @@
       filterBranch: "ALL",
       filterStaff: "ALL",
       filterDateBA: "",
+      filterMonthER: "",
+      matrixBranch: "ALL",
+      matrixCategory: "ALL",
+      matrixYear: "",
+      matrixBulanan: null,
+      parafModalOpen: false,
+      isSyncing: false,
+      lastSyncedAt: "",
       loginError: "",
       passwordError: "",
       userManageError: "",
@@ -1429,6 +2051,7 @@
         fullName: "",
         username: "",
         password: "",
+        nik: "",
         position: STAFF_POSITIONS[0],
         branches: getDefaultBranchesForPosition(STAFF_POSITIONS[0]),
       },
@@ -1454,7 +2077,7 @@
     })();
 
     // =========================================================================
-    // TOAST & GOOGLE SHEETS SYNC UTILITY
+    // TOAST & GOOGLE SHEETS SYNC UTILITY (AUTO-PULL + UPSERT BY ID)
     // =========================================================================
 
     function showToast(message, tone = "info") {
@@ -1478,25 +2101,81 @@
       }, 2800);
     }
 
-    async function syncToGoogleSheets() {
-      const payload = {
-        syncedAt: new Date().toISOString(),
-        requestedBy: state.currentUser ? state.currentUser.username : "",
-        accounts: state.accounts.map(({ password, ...rest }) => rest),
-        reportsByUser: state.reportsByUser,
-      };
-      if (!WEB_APP_URL) {
-        showToast(
-          L(
-            "WEB_APP_URL belum diisi. Data tersimpan lokal & siap disinkronkan saat tautan Apps Script dipasang.",
-            "WEB_APP_URL is not configured yet. Data is stored locally and ready to sync once the Apps Script URL is set."
-          ),
-          "warning"
-        );
-        return;
+    async function pullFromGoogleSheets({ silent = false, url = WEB_APP_URL } = {}) {
+      const targetUrl = String(url || "").trim();
+      if (!targetUrl) {
+        if (!silent) {
+          showToast(
+            L("WEB_APP_URL belum diisi. Menampilkan data tersimpan lokal.", "WEB_APP_URL is not configured yet. Displaying locally stored data."),
+            "info"
+          );
+        }
+        return { ok: false, skipped: true };
       }
+      if (typeof fetch !== "function") return { ok: false, skipped: true };
       try {
-        const res = await fetch(WEB_APP_URL, {
+        state.isSyncing = true;
+        const sep = targetUrl.includes("?") ? "&" : "?";
+        const res = await fetch(`${targetUrl}${sep}action=pull`, { method: "GET" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json().catch(() => ({}));
+        if (!data || data.ok === false) {
+          throw new Error((data && data.error) || L("Gagal menarik data dari peladen.", "Failed to pull data from server."));
+        }
+        const merged = mergePulledData(state, data);
+        state.accounts = merged.accounts;
+        state.reportsByUser = merged.reportsByUser;
+        state.matrixBulanan = merged.matrixBulanan;
+        state.lastSyncedAt = data.syncedAt || new Date().toISOString();
+        saveAccounts(state.accounts);
+        saveReportsByUser(state.reportsByUser);
+        if (state.currentUser) {
+          const refreshedSelf = state.accounts.find((a) => a.username === state.currentUser.username);
+          if (refreshedSelf) state.currentUser = refreshedSelf;
+        }
+        state.isSyncing = false;
+        const revCounts = getStaffRevisionCounts(state.reportsByUser, state.currentUser);
+        if (!silent) {
+          showToast(L("Data terbaru berhasil ditarik dari Google Sheets.", "Latest data pulled from Google Sheets."), "success");
+        } else if (revCounts.total > 0) {
+          showToast(
+            L(
+              `Terdapat ${revCounts.total} dokumen dengan catatan revisi dari Manajer.`,
+              `You have ${revCounts.total} document(s) with Manager revision notes.`
+            ),
+            "warning"
+          );
+        }
+        render();
+        return { ok: true, mergedCount: merged.mergedCount, revCounts };
+      } catch (err) {
+        state.isSyncing = false;
+        if (!silent) {
+          showToast(L("Gagal menarik data Google Sheets: ", "Failed to pull Google Sheets data: ") + err.message, "error");
+        }
+        return { ok: false, error: err.message };
+      }
+    }
+
+    async function syncToGoogleSheets({ silent = false, url = WEB_APP_URL } = {}) {
+      const targetUrl = String(url || "").trim();
+      const payload = buildUpsertSyncPayload(state, state.currentUser);
+      if (!targetUrl) {
+        if (!silent) {
+          showToast(
+            L(
+              "WEB_APP_URL belum diisi. Data tersimpan lokal & siap disinkronkan saat tautan Apps Script dipasang.",
+              "WEB_APP_URL is not configured yet. Data is stored locally and ready to sync once the Apps Script URL is set."
+            ),
+            "warning"
+          );
+        }
+        return { ok: false, skipped: true, payload };
+      }
+      if (typeof fetch !== "function") return { ok: false, skipped: true, payload };
+      try {
+        state.isSyncing = true;
+        const res = await fetch(targetUrl, {
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify(payload),
@@ -1504,9 +2183,24 @@
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json().catch(() => ({}));
         if (data && data.ok === false) throw new Error(data.error || L("Sinkronisasi ditolak peladen.", "Synchronization rejected by server."));
-        showToast(L("Sinkronisasi ke Google Sheets berhasil.", "Successfully synced to Google Sheets."), "success");
+        if (Array.isArray(data.matrixBulanan)) {
+          state.matrixBulanan = data.matrixBulanan;
+        }
+        state.lastSyncedAt = data.syncedAt || new Date().toISOString();
+        state.isSyncing = false;
+        if (!silent) {
+          showToast(
+            L("Sinkronisasi aman (Upsert by ID) ke Google Sheets berhasil.", "Secure sync (Upsert by ID) to Google Sheets succeeded."),
+            "success"
+          );
+        }
+        return { ok: true, data, payload };
       } catch (err) {
-        showToast(L("Gagal menyambung ke Google Sheets: ", "Failed to connect to Google Sheets: ") + err.message, "error");
+        state.isSyncing = false;
+        if (!silent) {
+          showToast(L("Gagal menyambung ke Google Sheets: ", "Failed to connect to Google Sheets: ") + err.message, "error");
+        }
+        return { ok: false, error: err.message, payload };
       }
     }
 
@@ -1577,39 +2271,40 @@
       };
     }
 
-    function createEmptyBeritaAcara() {
+    function createEmptyBeritaAcara(userOverride, reportsOverride) {
+      const actor = userOverride || state.currentUser || { username: "staff", fullName: "Staf Keuangan", position: "Staf Keuangan", nik: "", branches: ALL_BRANCHES };
       const dateStr = todayISO();
       const accountingPeriod = currentMonthISO();
-      const allowed = getAllowedBranchesForUser(state.currentUser);
+      const allowed = getAllowedBranchesForUser(actor);
       const defaultBranch = allowed[0] || "Pare";
-      const allReports = getAllReportsFlat();
+      const allReports = Array.isArray(reportsOverride) ? reportsOverride : getAllReportsFlat();
+      const baseTs = Date.now();
       return {
-        id: "ba-" + Date.now(),
+        id: "ba-" + baseTs,
         kind: "BA",
         docNumber: generateBeritaAcaraNumber(defaultBranch, accountingPeriod, allReports, null),
         accountingPeriod,
         dateReport: dateStr,
         branch: defaultBranch,
-        createdBy: state.currentUser.username,
-        createdByName: state.currentUser.fullName,
-        createdByPosition: state.currentUser.position || "Staf Keuangan",
+        createdBy: actor.username,
+        createdByName: actor.fullName,
+        createdByPosition: actor.position || "Staf Keuangan",
+        createdByNik: String(actor.nik || "").trim(),
         status: "Menunggu",
         managerNotes: "",
         verifiedBy: "",
         verifiedAt: "",
-        accounts: [
-          {
-            id: "acc-" + Date.now(),
-            codeName: "",
-            category: "Neraca",
-            amount: 0,
-            finding: "",
-            conformity: "Sesuai",
-          },
-        ],
+        accounts: DEFAULT_BA_ACCOUNTS.map((item, idx) => ({
+          id: `acc-${baseTs}-${idx}`,
+          codeName: item.codeName,
+          category: item.category,
+          amount: "",
+          finding: "",
+          conformity: "Sesuai",
+        })),
         branchAnalyses: [
           {
-            id: "ana-" + Date.now(),
+            id: "ana-" + baseTs,
             branch: defaultBranch,
             revenue: 0,
             expense: 0,
@@ -1619,15 +2314,15 @@
         recommendations: [""],
         exceptions: [
           {
-            id: "exc-" + Date.now(),
+            id: "exc-" + baseTs,
             item: "",
             reason: "",
-            pic: state.currentUser.fullName,
+            pic: actor.fullName,
           },
         ],
         archivedDocs: [
           {
-            id: "doc-" + Date.now(),
+            id: "doc-" + baseTs,
             name: "",
             docNo: "",
             location: "",
@@ -1642,13 +2337,35 @@
     function saveDraftReport() {
       if (!state.draft || !state.currentUser) return;
       const d = state.draft;
-      const creatorProfile = resolveUserProfileByUsername(state.accounts, d.createdBy, d.createdByName, d.createdByPosition);
+      const isManager = isManagerRole(state.currentUser);
+      const owner = d.createdBy || state.currentUser.username;
+      const existingList = state.reportsByUser[owner] || [];
+      const existingReport = existingList.find((r) => r.id === d.id);
+
+      if (!isManager && (isReportLocked(existingReport) || isReportLocked(d))) {
+        showToast(
+          L(
+            "Dokumen sudah disetujui dan terkunci. Hubungi Manajer Keuangan untuk membuka kunci revisi.",
+            "Document is approved and locked. Contact the Finance Manager to unlock for revision."
+          ),
+          "error"
+        );
+        return;
+      }
+
+      const creatorProfile = resolveUserProfileByUsername(state.accounts, d.createdBy, d.createdByName, d.createdByPosition, d.createdByNik);
       d.createdByName = creatorProfile.fullName;
       d.createdByPosition = creatorProfile.position;
+      d.createdByNik = creatorProfile.nik;
 
       if (d.kind === "ER") {
         if (!d.description.trim()) {
           showToast(L("Mohon isi deskripsi kesalahan terlebih dahulu.", "Please enter the error description first."), "error");
+          return;
+        }
+        const bal = validateErrorReportBalance(d);
+        if (!bal.ok) {
+          showToast(state.lang === "en" ? bal.errorMessagesEn[0] : bal.errorMessagesId[0], "error");
           return;
         }
       } else if (d.kind === "BA") {
@@ -1663,7 +2380,6 @@
       }
 
       d.updatedAt = new Date().toISOString();
-      const owner = d.createdBy || state.currentUser.username;
       if (!Array.isArray(state.reportsByUser[owner])) {
         state.reportsByUser[owner] = [];
       }
@@ -1674,25 +2390,59 @@
       } else {
         state.reportsByUser[owner].unshift(copy);
       }
+      if (copy.kind === "BA") {
+        state.matrixBulanan = null;
+      }
       saveReportsByUser(state.reportsByUser);
       showToast(L(`Dokumen ${copy.docNumber} berhasil disimpan.`, `Document ${copy.docNumber} saved successfully.`), "success");
+      if (WEB_APP_URL) {
+        syncToGoogleSheets({ silent: true });
+      }
       render();
     }
 
     function deleteReport(reportId, ownerUsername) {
       if (!state.currentUser) return;
-      if (!isManagerRole(state.currentUser) && ownerUsername !== state.currentUser.username) {
+      const isManager = isManagerRole(state.currentUser);
+      if (!isManager && ownerUsername !== state.currentUser.username) {
         showToast(L("Anda tidak memiliki akses untuk menghapus laporan ini.", "You do not have permission to delete this report."), "error");
         return;
       }
       const list = state.reportsByUser[ownerUsername] || [];
+      const targetReport = list.find((r) => r.id === reportId);
+      if (!isManager && isReportLocked(targetReport)) {
+        showToast(
+          L(
+            "Dokumen sudah disetujui dan terkunci. Tidak dapat dihapus oleh staf.",
+            "Document is approved and locked. Staff cannot delete it."
+          ),
+          "error"
+        );
+        return;
+      }
       state.reportsByUser[ownerUsername] = list.filter((r) => r.id !== reportId);
+      if (targetReport && targetReport.kind === "BA") {
+        state.matrixBulanan = null;
+      }
       saveReportsByUser(state.reportsByUser);
       if (state.draft && state.draft.id === reportId) {
         state.draft = null;
         state.viewMode = "list";
       }
       showToast(L("Laporan berhasil dihapus.", "Report deleted successfully."), "info");
+      if (WEB_APP_URL && targetReport && typeof fetch === "function") {
+        fetch(WEB_APP_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            action: "deleteReport",
+            reportId,
+            kind: targetReport.kind,
+            requestedBy: state.currentUser.username,
+            isManager,
+          }),
+        }).catch(() => {});
+      }
       render();
     }
 
@@ -1706,14 +2456,16 @@
         showToast(L("Laporan tidak ditemukan.", "Report not found."), "error");
         return;
       }
-      if (!isManagerRole(state.currentUser) && found.createdBy !== state.currentUser.username) {
+      const isManager = isManagerRole(state.currentUser);
+      if (!isManager && found.createdBy !== state.currentUser.username) {
         showToast(L("Akses ditolak: Anda hanya dapat mengakses laporan milik Anda sendiri.", "Access denied: you may only access your own reports."), "error");
         return;
       }
+      const lockedForStaff = !isManager && isReportLocked(found);
       state.draft = normalizeReportRecord(JSON.parse(JSON.stringify(found)));
       state.activeNav = found.kind === "ER" ? "er" : "ba";
       state.viewMode = "editor";
-      state.editorTab = "form";
+      state.editorTab = lockedForStaff ? "print" : "form";
       render();
     }
 
@@ -1820,12 +2572,12 @@
                 PT KAMPUNG INGGRIS LANGUAGE CENTER
               </p>
               <h1 class="font-display text-lg sm:text-xl font-bold leading-snug tracking-tight text-white mb-2">
-                ${L("Sistem Informasi Berita Acara & Laporan Kesalahan", "Official Work & Error Report Information System")}
+                ${L("Sistem Informasi Berita Acara & Laporan Kesalahan", "Accountability Report & Error Report Information System")}
               </h1>
               <p id="login-portal-desc" class="text-xs text-blue-100/90 leading-relaxed text-justify">
                 ${L(
                   "Portal terpadu Divisi Akuntansi, Keuangan, dan Pajak untuk penyusunan Berita Acara Hasil Kerja, rekonsiliasi akun Neraca & Laba/Rugi, serta pengendalian Laporan Kesalahan koreksi transaksi di seluruh unit Pusat dan Cabang. Dilengkapi sistem otorisasi berjenjang, catatan verifikasi manajemen, paraf digital, serta sinkronisasi arsip bulanan secara waktu nyata.",
-                  "Integrated portal of the Accounting, Finance, and Tax Division for preparing Official Work Reports, Balance Sheet & Profit/Loss account reconciliation, and controlling transaction Error Reports across Head Office and Branch units. Equipped with tiered authorization, management verification notes, digital signatures, and real-time monthly archive synchronization."
+                  "Integrated portal of the Accounting, Finance, and Tax Division for preparing Accountability Reports of Work Results, Balance Sheet & Profit/Loss account reconciliation, and controlling transaction Error Reports across Head Office and Branch units. Equipped with tiered authorization, management verification notes, digital signatures, and real-time monthly archive synchronization."
                 )}
               </p>
             </div>
@@ -1916,14 +2668,14 @@
                 </div>
               </div>
               <div class="flex flex-col justify-between h-full bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-4 xl:p-5">
-                <p class="text-[11px] xl:text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap truncate" title="${L("Total Berita Acara (BAHK)", "Total Official Reports (BAHK)")}">${L("Total Berita Acara (BAHK)", "Total Official Reports (BAHK)")}</p>
+                <p class="text-[11px] xl:text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap truncate" title="${L("Total Berita Acara (BAHK)", "Total Accountability Reports (BAHK)")}">${L("Total Berita Acara (BAHK)", "Total Accountability Reports (BAHK)")}</p>
                 <div class="mt-3 flex items-baseline justify-between gap-2">
                   <span class="font-mono text-2xl xl:text-3xl font-bold text-[#1E3A8A] dark:text-white tabular-nums leading-none">${summary.baTotal}</span>
                   <span class="text-[11px] xl:text-xs text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap shrink-0">${summary.baPending} ${L("Menunggu", "Pending")} · ${summary.baApproved} ${L("Disetujui", "Approved")}</span>
                 </div>
               </div>
               <div class="flex flex-col justify-between h-full bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-4 xl:p-5">
-                <p class="text-[11px] xl:text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap truncate" title="${L("Berita Acara Disetujui", "Approved Official Reports")}">${L("Berita Acara Disetujui", "Approved Official Reports")}</p>
+                <p class="text-[11px] xl:text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap truncate" title="${L("Berita Acara Disetujui", "Approved Accountability Reports")}">${L("Berita Acara Disetujui", "Approved Accountability Reports")}</p>
                 <div class="mt-3 flex items-baseline justify-between gap-2">
                   <span class="font-mono text-2xl xl:text-3xl font-bold text-teal-600 dark:text-teal-400 tabular-nums leading-none">${summary.baApproved}</span>
                   <span class="text-[11px] xl:text-xs text-teal-700 dark:text-teal-300 whitespace-nowrap shrink-0">${L("Terverifikasi Manajer", "Manager Verified")}</span>
@@ -1943,7 +2695,7 @@
                       <tr class="bg-[#1E3A8A] dark:bg-slate-800 text-white text-xs text-left">
                         <th class="py-2.5 px-3 font-semibold">${L("Nama Staf", "Staff Name")}</th>
                         <th class="py-2.5 px-2 font-semibold text-right">${L("Laporan Kesalahan", "Error Report")}</th>
-                        <th class="py-2.5 px-2 font-semibold text-right">${L("Berita Acara", "Official Report")}</th>
+                        <th class="py-2.5 px-2 font-semibold text-right">${L("Berita Acara", "Accountability Report")}</th>
                         <th class="py-2.5 px-3 font-semibold text-right">${L("Selesai / Disetujui", "Done / Approved")}</th>
                       </tr>
                     </thead>
@@ -1979,7 +2731,7 @@
                 <select id="mgr-filter-kind" class="px-3 py-1.5 text-sm border border-[#E2E8F0] dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200">
                   <option value="ALL" ${state.filterKind === "ALL" ? "selected" : ""}>${L("Semua Modul", "All Modules")}</option>
                   <option value="ER" ${state.filterKind === "ER" ? "selected" : ""}>${L("Laporan Kesalahan", "Error Report")}</option>
-                  <option value="BA" ${state.filterKind === "BA" ? "selected" : ""}>${L("Berita Acara", "Official Report")}</option>
+                  <option value="BA" ${state.filterKind === "BA" ? "selected" : ""}>${L("Berita Acara", "Accountability Report")}</option>
                 </select>
                 <select id="mgr-filter-status" class="px-3 py-1.5 text-sm border border-[#E2E8F0] dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200">
                   <option value="ALL" ${state.filterStatus === "ALL" ? "selected" : ""}>${L("Semua Status", "All Statuses")}</option>
@@ -2022,7 +2774,7 @@
                         <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
                           <td class="py-3 px-2.5 whitespace-nowrap">
                             <div class="font-mono text-xs font-semibold text-slate-900 dark:text-white">${escapeHtml(rep.docNumber)}</div>
-                            <div class="text-[11px] text-slate-500 dark:text-slate-400">${rep.kind === "ER" ? L("Laporan Kesalahan", "Error Report") : L("Berita Acara", "Official Report") + " · " + escapeHtml(parseAccountingPeriod(rep.accountingPeriod, rep.dateReport, state.lang).label)}</div>
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400">${rep.kind === "ER" ? L("Laporan Kesalahan", "Error Report") : L("Berita Acara", "Accountability Report") + " · " + escapeHtml(parseAccountingPeriod(rep.accountingPeriod, rep.dateReport, state.lang).label)}</div>
                           </td>
                           <td class="py-3 px-2 font-mono text-xs text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap">${escapeHtml(rep.dateReport)}</td>
                           <td class="py-3 px-2 whitespace-nowrap">
@@ -2041,6 +2793,13 @@
                                 class="px-2.5 py-1.5 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap">
                                 ${L("Verifikasi", "Verify")}
                               </button>
+                              ${isReportLocked(rep) ? `
+                                <button type="button" data-mgr-unlock="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                                  title="${L("Buka Kunci / Kembalikan ke Revisi", "Unlock / Return to Revision")}"
+                                  class="px-2.5 py-1.5 text-xs font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded-xl transition-colors whitespace-nowrap">
+                                  ${L("Buka Kunci", "Unlock")}
+                                </button>
+                              ` : ""}
                               <button type="button" data-open-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
                                 class="px-2.5 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl transition-colors whitespace-nowrap">
                                 ${L("Buka", "Open")}
@@ -2067,6 +2826,9 @@
       const visible = getVisibleReportsForUser(state.reportsByUser, state.currentUser).filter((r) => r.kind === kind);
       const isBA = kind === "BA";
       const isManager = isManagerRole(state.currentUser);
+      const erMonthStat = !isBA
+        ? countErrorReportsByMonth(visible, state.filterMonthER || currentMonthISO(), state.lang)
+        : null;
       const filtered = visible.filter((r) => {
         if (isBA && state.filterDateBA && r.dateReport !== state.filterDateBA) return false;
         if (state.filterSearch.trim()) {
@@ -2080,10 +2842,10 @@
 
       return `
         <div class="space-y-5">
-          <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
             <div>
               <h2 class="font-display text-lg font-bold text-slate-900 dark:text-white">
-                ${isBA ? L("Daftar Berita Acara Hasil Kerja (BAHK)", "Official Work Reports (BAHK)") : L("Daftar Laporan Kesalahan", "Error Reports")}
+                ${isBA ? L("Daftar Berita Acara Hasil Kerja (BAHK)", "Accountability Work Reports (BAHK)") : L("Daftar Laporan Kesalahan", "Error Reports")}
               </h2>
               <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 ${isManager
@@ -2103,26 +2865,41 @@
               ` : ""}
               <input id="list-search" type="search" value="${escapeHtml(state.filterSearch)}" placeholder="${L("Cari nomor / uraian...", "Search number / summary...")}"
                 class="px-3 py-1.5 text-sm bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500" />
+              ${!isBA && erMonthStat ? `
+                <div id="er-monthly-count-box" class="inline-flex items-center gap-2 px-2.5 py-1 bg-[#F8FAFC] dark:bg-slate-950/70 border border-[#E2E8F0] dark:border-slate-700 rounded-xl">
+                  <label for="er-month-picker" class="text-xs font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">${L("Bulan:", "Month:")}</label>
+                  <input id="er-month-picker" type="month" value="${escapeHtml(erMonthStat.month)}"
+                    aria-label="${L("Pilih bulan jumlah Laporan Kesalahan", "Select month for Error Report count")}"
+                    class="px-2 py-1 text-xs font-mono bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                  <span id="er-month-count" class="inline-flex items-center px-2 py-0.5 text-xs font-mono font-bold bg-[#1E3A8A]/10 dark:bg-blue-950/60 text-[#1E3A8A] dark:text-blue-200 rounded-lg tabular-nums whitespace-nowrap"
+                    title="${escapeHtml(erMonthStat.monthLabel)}">
+                    ${erMonthStat.count} ${L("Laporan", "Reports")}
+                  </span>
+                </div>
+              ` : ""}
               <button type="button" data-new-report="${kind}"
                 class="px-4 py-2 bg-[#1E3A8A] hover:bg-[#172554] text-white text-sm font-medium rounded-xl transition-colors whitespace-nowrap shrink-0">
-                + ${isBA ? L("Buat Berita Acara Baru", "Create Official Report") : L("Buat Laporan Kesalahan Baru", "Create Error Report")}
+                + ${isBA ? L("Buat Berita Acara Baru", "Create Accountability Report") : L("Buat Laporan Kesalahan Baru", "Create Error Report")}
               </button>
             </div>
           </div>
 
           ${filtered.length === 0 ? `
             <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-12 text-center">
-              <p class="font-display text-base font-semibold text-slate-800 dark:text-slate-100">${L(`Belum ada dokumen ${isBA ? "Berita Acara" : "Laporan Kesalahan"}`, `No ${isBA ? "Official Report" : "Error Report"} documents yet`)}</p>
+              <p class="font-display text-base font-semibold text-slate-800 dark:text-slate-100">${L(`Belum ada dokumen ${isBA ? "Berita Acara" : "Laporan Kesalahan"}`, `No ${isBA ? "Accountability Report" : "Error Report"} documents yet`)}</p>
               <p class="text-sm text-slate-500 dark:text-slate-400 mt-1 mb-5">${L("Buat dokumen baru untuk mulai menyusun laporan dan mencetak lembar resmi.", "Create a new document to prepare a report and print the official sheet.")}</p>
               <button type="button" data-new-report="${kind}"
                 class="px-4 py-2 bg-[#1E3A8A] hover:bg-[#172554] text-white text-sm font-medium rounded-xl transition-colors">
-                + ${isBA ? L("Buat Berita Acara Pertama", "Create First Official Report") : L("Buat Laporan Kesalahan Pertama", "Create First Error Report")}
+                + ${isBA ? L("Buat Berita Acara Pertama", "Create First Accountability Report") : L("Buat Laporan Kesalahan Pertama", "Create First Error Report")}
               </button>
             </div>
           ` : `
             <!-- Mobile Card Layout (<md) -->
             <div class="md:hidden space-y-3">
-              ${filtered.map((rep) => `
+              ${filtered.map((rep) => {
+                const locked = isReportLocked(rep);
+                const lockedForStaff = !isManager && locked;
+                return `
                 <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-4 space-y-3">
                   <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">
@@ -2143,23 +2920,40 @@
                     <p class="text-xs text-slate-700 dark:text-slate-300 bg-[#F8FAFC] dark:bg-slate-950/60 border border-[#E2E8F0] dark:border-slate-800 rounded-xl px-3 py-2">${escapeHtml(rep.managerNotes)}</p>
                   ` : ""}
                   <div class="flex flex-wrap items-center gap-2 pt-1">
-                    <button type="button" data-open-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
-                      class="px-3 py-1.5 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl">
-                      ${L("Ubah & Cetak", "Edit & Print")}
-                    </button>
-                    ${isManager ? `
-                      <button type="button" data-mgr-verify="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
-                        class="px-3 py-1.5 text-xs font-medium bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-[#1E3A8A] dark:text-blue-300 rounded-xl">
-                        ${L("Verifikasi", "Verify")}
+                    ${lockedForStaff ? `
+                      <span data-locked-badge="${escapeHtml(rep.id)}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl">
+                        <svg class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <span>${L("Terkunci (Sudah Disetujui)", "Locked (Approved)")}</span>
+                      </span>
+                      <button type="button" data-open-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                        class="px-3 py-1.5 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl">
+                        ${L("Pratinjau & Cetak", "Preview & Print")}
                       </button>
-                    ` : ""}
-                    <button type="button" data-delete-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
-                      class="px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl">
-                      ${L("Hapus", "Delete")}
-                    </button>
+                    ` : `
+                      <button type="button" data-open-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                        class="px-3 py-1.5 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl">
+                        ${L("Ubah & Cetak", "Edit & Print")}
+                      </button>
+                      ${isManager ? `
+                        <button type="button" data-mgr-verify="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                          class="px-3 py-1.5 text-xs font-medium bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-[#1E3A8A] dark:text-blue-300 rounded-xl">
+                          ${L("Verifikasi", "Verify")}
+                        </button>
+                        ${locked ? `
+                          <button type="button" data-mgr-unlock="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                            class="px-3 py-1.5 text-xs font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 rounded-xl">
+                            ${L("Buka Kunci / Kembalikan ke Revisi", "Unlock / Return to Revision")}
+                          </button>
+                        ` : ""}
+                      ` : ""}
+                      <button type="button" data-delete-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                        class="px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded-xl">
+                        ${L("Hapus", "Delete")}
+                      </button>
+                    `}
                   </div>
                 </div>
-              `).join("")}
+              `; }).join("")}
             </div>
 
             <!-- Desktop Table Layout (md+) -->
@@ -2177,7 +2971,10 @@
                     </tr>
                   </thead>
                   <tbody class="divide-y divide-[#E2E8F0] dark:divide-slate-800">
-                    ${filtered.map((rep) => `
+                    ${filtered.map((rep) => {
+                      const locked = isReportLocked(rep);
+                      const lockedForStaff = !isManager && locked;
+                      return `
                       <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                         <td class="py-3.5 px-4 font-mono text-xs font-semibold text-slate-900 dark:text-white whitespace-nowrap">${escapeHtml(rep.docNumber)}</td>
                         <td class="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-400 tabular-nums whitespace-nowrap">${escapeHtml(rep.dateReport)}</td>
@@ -2197,25 +2994,42 @@
                         </td>
                         <td class="py-3.5 px-4 text-right whitespace-nowrap">
                           <div class="inline-flex items-center gap-2">
-                            <button type="button" data-open-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
-                              class="px-3 py-1.5 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap">
-                              ${L("Ubah & Cetak", "Edit & Print")}
-                            </button>
-                            ${isManager ? `
-                              <button type="button" data-mgr-verify="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
-                                class="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#1E3A8A] dark:text-blue-300 rounded-xl transition-colors whitespace-nowrap">
-                                ${L("Verifikasi", "Verify")}
+                            ${lockedForStaff ? `
+                              <span data-locked-badge="${escapeHtml(rep.id)}" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl whitespace-nowrap">
+                                <svg class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                <span>${L("Terkunci (Sudah Disetujui)", "Locked (Approved)")}</span>
+                              </span>
+                              <button type="button" data-open-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                                class="px-3 py-1.5 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap">
+                                ${L("Pratinjau & Cetak", "Preview & Print")}
                               </button>
-                            ` : ""}
-                            <button type="button" data-delete-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
-                              aria-label="${L("Hapus", "Delete")} ${escapeHtml(rep.docNumber)}"
-                              class="px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-xl transition-colors whitespace-nowrap">
-                              ${L("Hapus", "Delete")}
-                            </button>
+                            ` : `
+                              <button type="button" data-open-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                                class="px-3 py-1.5 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap">
+                                ${L("Ubah & Cetak", "Edit & Print")}
+                              </button>
+                              ${isManager ? `
+                                <button type="button" data-mgr-verify="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                                  class="px-3 py-1.5 text-xs font-medium border border-[#E2E8F0] dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[#1E3A8A] dark:text-blue-300 rounded-xl transition-colors whitespace-nowrap">
+                                  ${L("Verifikasi", "Verify")}
+                                </button>
+                                ${locked ? `
+                                  <button type="button" data-mgr-unlock="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                                    class="px-3 py-1.5 text-xs font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded-xl transition-colors whitespace-nowrap">
+                                    ${L("Buka Kunci / Kembalikan ke Revisi", "Unlock / Return to Revision")}
+                                  </button>
+                                ` : ""}
+                              ` : ""}
+                              <button type="button" data-delete-report="${escapeHtml(rep.id)}" data-owner="${escapeHtml(rep.createdBy)}"
+                                aria-label="${L("Hapus", "Delete")} ${escapeHtml(rep.docNumber)}"
+                                class="px-2.5 py-1.5 text-xs font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-xl transition-colors whitespace-nowrap">
+                                ${L("Hapus", "Delete")}
+                              </button>
+                            `}
                           </div>
                         </td>
                       </tr>
-                    `).join("")}
+                    `; }).join("")}
                   </tbody>
                 </table>
               </div>
@@ -2328,11 +3142,19 @@
           </div>
 
           <!-- Dynamic Error & Correction Table -->
+          ${(() => {
+            const balResult = validateErrorReportBalance(d);
+            return `
           <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
-                <h3 class="font-display text-base font-bold text-slate-900 dark:text-white">${L("Rincian Kesalahan & Koreksi Jurnal", "Journal Error & Correction Details")}</h3>
-                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${L("Pisahkan posisi Debit/Kredit, entitas, akun, dan nominal agar kolom Kesalahan dan Koreksi kontras serta mudah diaudit.", "Separate Debit/Credit position, entity, account, and amount so Error and Correction columns are clear and easy to audit.")}</p>
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="font-display text-base font-bold text-slate-900 dark:text-white">${L("Rincian Kesalahan & Koreksi Jurnal", "Journal Error & Correction Details")}</h3>
+                  <span id="er-overall-balance-badge" class="inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold rounded-lg border ${balResult.ok ? "bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800" : "bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"}">
+                    ${balResult.ok ? L("✓ Jurnal Koreksi Balance", "✓ Correction Balanced") : L("⚠ Jurnal Koreksi Belum Balance", "⚠ Correction Unbalanced")}
+                  </span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${L("Pisahkan posisi Debit/Kredit, entitas, akun, dan nominal. Total Debit dan Kredit pada sisi Koreksi wajib seimbang (balance) sebelum disimpan.", "Separate Debit/Credit position, entity, account, and amount. Total Debit and Credit on Correction must be balanced before saving.")}</p>
               </div>
               <button type="button" id="btn-er-add-row"
                 class="px-3.5 py-2 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap shrink-0">
@@ -2341,7 +3163,9 @@
             </div>
 
             <div class="space-y-5">
-              ${(d.rows || []).map((row, rIdx) => `
+              ${(d.rows || []).map((row, rIdx) => {
+                const rb = balResult.rows[rIdx] || { errDebit: 0, errCredit: 0, errDiff: 0, errBalanced: false, errHasAmount: false, corrDebit: 0, corrCredit: 0, corrDiff: 0, corrBalanced: false, corrHasAmount: false };
+                return `
                 <div class="border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-4 bg-[#F8FAFC] dark:bg-slate-950/40">
                   <div class="flex flex-wrap items-center justify-between gap-3 pb-3 mb-3 border-b border-[#E2E8F0] dark:border-slate-800">
                     <div class="flex items-center gap-3">
@@ -2367,73 +3191,91 @@
 
                   <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
                     <!-- ERROR Block -->
-                    <div class="bg-[#FEF2F2] dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900/70 rounded-xl p-3.5">
-                      <div class="flex items-center justify-between mb-2.5">
-                        <span class="text-xs font-bold text-rose-800 dark:text-rose-300">${L("KESALAHAN", "ERROR")}</span>
-                        <button type="button" data-er-add-entry="errorEntries" data-row-idx="${rIdx}"
-                          class="text-xs font-medium text-rose-700 dark:text-rose-300 hover:underline">+ ${L("Tambah Akun Salah", "Add Error Account")}</button>
+                    <div class="bg-[#FEF2F2] dark:bg-rose-950/25 border border-rose-200 dark:border-rose-900/70 rounded-xl p-3.5 flex flex-col justify-between">
+                      <div>
+                        <div class="flex items-center justify-between mb-2.5">
+                          <span class="text-xs font-bold text-rose-800 dark:text-rose-300">${L("KESALAHAN", "ERROR")}</span>
+                          <button type="button" data-er-add-entry="errorEntries" data-row-idx="${rIdx}"
+                            class="text-xs font-medium text-rose-700 dark:text-rose-300 hover:underline">+ ${L("Tambah Akun Salah", "Add Error Account")}</button>
+                        </div>
+                        <div class="space-y-2">
+                          ${(row.errorEntries || []).map((entry, eIdx) => `
+                            <div class="grid grid-cols-1 sm:grid-cols-[74px_60px_minmax(0,1fr)_116px_20px] gap-1.5 items-center bg-white dark:bg-slate-900 p-2 rounded-lg border border-rose-200/80 dark:border-rose-900/50">
+                              <select data-er-entry-field="pos" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                class="px-1.5 py-1.5 text-xs border border-[#E2E8F0] dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+                                <option value="Debit" ${entry.pos === "Debit" ? "selected" : ""}>${L("Debit", "Debit")}</option>
+                                <option value="Kredit" ${entry.pos === "Kredit" ? "selected" : ""}>${L("Kredit", "Credit")}</option>
+                              </select>
+                              <input type="text" data-er-entry-field="entity" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                value="${escapeHtml(entry.entity)}" placeholder="${L("Entitas", "Entity")}"
+                                class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
+                              <input type="text" data-er-entry-field="account" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                value="${escapeHtml(entry.account)}" placeholder="${L("Nama Akun", "Account Name")}"
+                                class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
+                              <input type="text" inputmode="numeric" data-currency-input="true" data-er-entry-field="amount" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                value="${escapeHtml(formatThousandsID(entry.amount))}" placeholder="${L("Nominal", "Amount")}"
+                                class="px-2 py-1.5 text-xs font-mono text-right bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md tabular-nums min-w-0" />
+                              <button type="button" data-er-del-entry="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                aria-label="${L("Hapus baris akun salah", "Delete error account line")}"
+                                class="text-center text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-800">×</button>
+                            </div>
+                          `).join("")}
+                        </div>
                       </div>
-                      <div class="space-y-2">
-                        ${(row.errorEntries || []).map((entry, eIdx) => `
-                          <div class="grid grid-cols-1 sm:grid-cols-[74px_60px_minmax(0,1fr)_116px_20px] gap-1.5 items-center bg-white dark:bg-slate-900 p-2 rounded-lg border border-rose-200/80 dark:border-rose-900/50">
-                            <select data-er-entry-field="pos" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              class="px-1.5 py-1.5 text-xs border border-[#E2E8F0] dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-                              <option value="Debit" ${entry.pos === "Debit" ? "selected" : ""}>${L("Debit", "Debit")}</option>
-                              <option value="Kredit" ${entry.pos === "Kredit" ? "selected" : ""}>${L("Kredit", "Credit")}</option>
-                            </select>
-                            <input type="text" data-er-entry-field="entity" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              value="${escapeHtml(entry.entity)}" placeholder="${L("Entitas", "Entity")}"
-                              class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
-                            <input type="text" data-er-entry-field="account" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              value="${escapeHtml(entry.account)}" placeholder="${L("Nama Akun", "Account Name")}"
-                              class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
-                            <input type="text" inputmode="numeric" data-currency-input="true" data-er-entry-field="amount" data-side="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              value="${escapeHtml(formatThousandsID(entry.amount))}" placeholder="${L("Nominal", "Amount")}"
-                              class="px-2 py-1.5 text-xs font-mono text-right bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md tabular-nums min-w-0" />
-                            <button type="button" data-er-del-entry="errorEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              aria-label="${L("Hapus baris akun salah", "Delete error account line")}"
-                              class="text-center text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-800">×</button>
-                          </div>
-                        `).join("")}
+                      <div data-er-balance-err="${rIdx}" class="mt-2.5 pt-2 border-t border-rose-200/70 dark:border-rose-900/50 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span class="font-mono text-slate-600 dark:text-slate-300 tabular-nums">D: ${formatCurrencyIDR(rb.errDebit)} · K: ${formatCurrencyIDR(rb.errCredit)}</span>
+                        <span class="font-semibold ${rb.errDebit !== rb.errCredit ? "text-amber-700 dark:text-amber-300" : (rb.errHasAmount ? "text-teal-700 dark:text-teal-300" : "text-slate-400")}">
+                          ${rb.errDebit !== rb.errCredit ? L(`Selisih ${formatCurrencyIDR(rb.errDiff)}`, `Diff ${formatCurrencyIDR(rb.errDiff)}`) : (rb.errHasAmount ? L("✓ Balance", "✓ Balanced") : L("Nominal 0", "Zero amount"))}
+                        </span>
                       </div>
                     </div>
 
                     <!-- CORRECTION Block -->
-                    <div class="bg-[#ECFDF5] dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/70 rounded-xl p-3.5">
-                      <div class="flex items-center justify-between mb-2.5">
-                        <span class="text-xs font-bold text-emerald-800 dark:text-emerald-300">${L("KOREKSI", "CORRECTION")}</span>
-                        <button type="button" data-er-add-entry="correctionEntries" data-row-idx="${rIdx}"
-                          class="text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:underline">+ ${L("Tambah Akun Koreksi", "Add Correction Account")}</button>
+                    <div class="bg-[#ECFDF5] dark:bg-emerald-950/25 border border-emerald-200 dark:border-emerald-900/70 rounded-xl p-3.5 flex flex-col justify-between">
+                      <div>
+                        <div class="flex items-center justify-between mb-2.5">
+                          <span class="text-xs font-bold text-emerald-800 dark:text-emerald-300">${L("KOREKSI", "CORRECTION")}</span>
+                          <button type="button" data-er-add-entry="correctionEntries" data-row-idx="${rIdx}"
+                            class="text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:underline">+ ${L("Tambah Akun Koreksi", "Add Correction Account")}</button>
+                        </div>
+                        <div class="space-y-2">
+                          ${(row.correctionEntries || []).map((entry, eIdx) => `
+                            <div class="grid grid-cols-1 sm:grid-cols-[74px_60px_minmax(0,1fr)_116px_20px] gap-1.5 items-center bg-white dark:bg-slate-900 p-2 rounded-lg border border-emerald-200/80 dark:border-emerald-900/50">
+                              <select data-er-entry-field="pos" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                class="px-1.5 py-1.5 text-xs border border-[#E2E8F0] dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+                                <option value="Debit" ${entry.pos === "Debit" ? "selected" : ""}>${L("Debit", "Debit")}</option>
+                                <option value="Kredit" ${entry.pos === "Kredit" ? "selected" : ""}>${L("Kredit", "Credit")}</option>
+                              </select>
+                              <input type="text" data-er-entry-field="entity" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                value="${escapeHtml(entry.entity)}" placeholder="${L("Entitas", "Entity")}"
+                                class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
+                              <input type="text" data-er-entry-field="account" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                value="${escapeHtml(entry.account)}" placeholder="${L("Nama Akun", "Account Name")}"
+                                class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
+                              <input type="text" inputmode="numeric" data-currency-input="true" data-er-entry-field="amount" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                value="${escapeHtml(formatThousandsID(entry.amount))}" placeholder="${L("Nominal", "Amount")}"
+                                class="px-2 py-1.5 text-xs font-mono text-right bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md tabular-nums min-w-0" />
+                              <button type="button" data-er-del-entry="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
+                                aria-label="${L("Hapus baris akun koreksi", "Delete correction account line")}"
+                                class="text-center text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-800">×</button>
+                            </div>
+                          `).join("")}
+                        </div>
                       </div>
-                      <div class="space-y-2">
-                        ${(row.correctionEntries || []).map((entry, eIdx) => `
-                          <div class="grid grid-cols-1 sm:grid-cols-[74px_60px_minmax(0,1fr)_116px_20px] gap-1.5 items-center bg-white dark:bg-slate-900 p-2 rounded-lg border border-emerald-200/80 dark:border-emerald-900/50">
-                            <select data-er-entry-field="pos" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              class="px-1.5 py-1.5 text-xs border border-[#E2E8F0] dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-                              <option value="Debit" ${entry.pos === "Debit" ? "selected" : ""}>${L("Debit", "Debit")}</option>
-                              <option value="Kredit" ${entry.pos === "Kredit" ? "selected" : ""}>${L("Kredit", "Credit")}</option>
-                            </select>
-                            <input type="text" data-er-entry-field="entity" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              value="${escapeHtml(entry.entity)}" placeholder="${L("Entitas", "Entity")}"
-                              class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
-                            <input type="text" data-er-entry-field="account" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              value="${escapeHtml(entry.account)}" placeholder="${L("Nama Akun", "Account Name")}"
-                              class="px-2 py-1.5 text-xs bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md min-w-0" />
-                            <input type="text" inputmode="numeric" data-currency-input="true" data-er-entry-field="amount" data-side="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              value="${escapeHtml(formatThousandsID(entry.amount))}" placeholder="${L("Nominal", "Amount")}"
-                              class="px-2 py-1.5 text-xs font-mono text-right bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-md tabular-nums min-w-0" />
-                            <button type="button" data-er-del-entry="correctionEntries" data-row-idx="${rIdx}" data-entry-idx="${eIdx}"
-                              aria-label="${L("Hapus baris akun koreksi", "Delete correction account line")}"
-                              class="text-center text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-800">×</button>
-                          </div>
-                        `).join("")}
+                      <div data-er-balance-corr="${rIdx}" class="mt-2.5 pt-2 border-t border-emerald-200/70 dark:border-emerald-900/50 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span class="font-mono text-slate-600 dark:text-slate-300 tabular-nums">D: ${formatCurrencyIDR(rb.corrDebit)} · K: ${formatCurrencyIDR(rb.corrCredit)}</span>
+                        <span class="font-semibold ${rb.corrBalanced ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}">
+                          ${rb.corrBalanced ? L("✓ Balance", "✓ Balanced") : (rb.corrDebit !== rb.corrCredit ? L(`⚠ Tidak Balance (Selisih ${formatCurrencyIDR(rb.corrDiff)})`, `⚠ Unbalanced (Diff ${formatCurrencyIDR(rb.corrDiff)})`) : L("⚠ Isi Debit & Kredit > 0", "⚠ Enter Debit & Credit > 0"))}
+                        </span>
                       </div>
                     </div>
                   </div>
                 </div>
-              `).join("")}
+              `; }).join("")}
             </div>
           </div>
+            `;
+          })()}
 
           <!-- Status, Manager Notes & Signatures -->
           <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6">
@@ -2506,11 +3348,11 @@
 
     function renderErrorReportPrintSheet(d) {
       const creator = resolveUserProfileByUsername(state.accounts, d.createdBy, d.createdByName, d.createdByPosition);
-      const manager = resolveUserProfileByUsername(state.accounts, "manajer_fin", d.verifiedBy || "Manajer Keuangan", "Manajer Keuangan");
+      const manager = resolveUserProfileByUsername(state.accounts, d.verifiedByUsername || "manajer_fin", d.verifiedBy || "Manajer Keuangan", "Manajer Keuangan");
       const picName = creator.fullName || d.personInCharge;
       const picParaf = state.parafs[d.createdBy] || "";
       const normStatus = normalizeStatus(d.status, "ER");
-      const mgrParaf = (normStatus === "Selesai" || d.verifiedBy) ? (state.parafs["manajer_fin"] || "") : "";
+      const mgrParaf = (normStatus === "Selesai" || d.verifiedBy) ? (state.parafs[d.verifiedByUsername || "manajer_fin"] || state.parafs["manajer_fin"] || "") : "";
       const dateInfo = formatDateByLang(d.dateReport, state.lang);
 
       const selectedDataSources = Array.isArray(d.dataSources) ? d.dataSources.filter(Boolean) : [];
@@ -2699,7 +3541,7 @@
                   class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl" />
               </div>
               <div>
-                <label for="ba-docno" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">${L("Nomor Surat BA", "Official Report No.")} (${escapeHtml(periodInfo.label)})</label>
+                <label for="ba-docno" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">${L("Nomor Surat BA", "Accountability Report No.")} (${escapeHtml(periodInfo.label)})</label>
                 <input id="ba-docno" type="text" readonly value="${escapeHtml(d.docNumber)}"
                   class="w-full px-3 py-2 text-sm font-mono bg-[#F8FAFC] dark:bg-slate-950/50 border border-[#E2E8F0] dark:border-slate-700 rounded-xl text-slate-800 dark:text-slate-200" />
               </div>
@@ -2715,7 +3557,7 @@
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
                 <h3 class="font-display text-base font-bold text-slate-900 dark:text-white">${L("2. Rincian Akun-Akun di Neraca &amp; Laba/Rugi", "2. Balance Sheet &amp; Profit/Loss Account Details")}</h3>
-                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${L("Catat saldo akun Neraca maupun Laba/Rugi beserta temuan pemeriksaan.", "Record Balance Sheet and Profit/Loss account balances along with examination findings.")}</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${L("Catat saldo akun Neraca maupun Laba/Rugi beserta temuan pemeriksaan. Tekan Enter untuk menambah baris akun dengan cepat.", "Record Balance Sheet and Profit/Loss account balances along with examination findings. Press Enter to quickly add an account row.")}</p>
               </div>
               <button type="button" id="btn-ba-add-acc"
                 class="px-3.5 py-2 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap shrink-0">
@@ -2727,20 +3569,20 @@
               <table class="w-full text-sm">
                 <thead>
                   <tr class="bg-[#1E3A8A] dark:bg-slate-800 text-white text-xs text-left">
-                    <th class="py-2.5 px-2.5 font-semibold">${L("Kode / Nama Akun", "Account Code / Name")}</th>
+                    <th class="py-2.5 px-2.5 font-semibold">${L("Nama Akun", "Account Name")}</th>
                     <th class="py-2.5 px-2 w-32 font-semibold">${L("Kategori", "Category")}</th>
                     <th class="py-2.5 px-2 w-40 text-center font-semibold">${L("Saldo Tercatat (Rp)", "Recorded Balance (Rp)")}</th>
                     <th class="py-2.5 px-2 font-semibold">${L("Keterangan / Temuan", "Notes / Findings")}</th>
                     <th class="py-2.5 px-2 w-40 font-semibold">${L("Status Kesesuaian", "Conformity Status")}</th>
-                    <th class="py-2.5 px-2 w-10"></th>
+                    <th class="py-2.5 px-2 w-11 text-center font-semibold" aria-label="${L("Hapus", "Delete")}"></th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-[#E2E8F0] dark:divide-slate-800">
                   ${(d.accounts || []).map((acc, idx) => `
                     <tr>
                       <td class="py-2 px-2">
-                        <input type="text" data-ba-acc-field="codeName" data-idx="${idx}" value="${escapeHtml(acc.codeName)}"
-                          placeholder="${L("1101-01 Kas Operasional", "1101-01 Operational Cash")}"
+                        <input type="text" data-ba-acc-field="codeName" data-idx="${idx}" value="${escapeHtml(tAccountName(acc.codeName, state.lang))}"
+                          placeholder="${L("Contoh: Kas", "Example: Cash")}"
                           class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-lg" />
                       </td>
                       <td class="py-2 px-1">
@@ -2765,8 +3607,11 @@
                           <option value="Selisih" ${acc.conformity === "Selisih" ? "selected" : ""}>${escapeHtml(tConformity("Selisih", state.lang))}</option>
                         </select>
                       </td>
-                      <td class="py-2 pl-1 text-center">
-                        <button type="button" data-ba-del-acc="${idx}" aria-label="${L("Hapus akun baris", "Delete account row")} ${idx + 1}" class="text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-800">×</button>
+                      <td class="py-2 px-1 text-center">
+                        <button type="button" data-ba-del-acc="${idx}" title="${L("Hapus baris", "Delete row")}" aria-label="${L("Hapus akun baris", "Delete account row")} ${idx + 1}"
+                          class="inline-flex items-center justify-center w-7 h-7 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors">
+                          <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                        </button>
                       </td>
                     </tr>
                   `).join("")}
@@ -2894,7 +3739,10 @@
                           placeholder="${L("Tindak lanjut & penanggung jawab", "Follow-up & PIC")}" class="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-lg" />
                       </td>
                       <td class="py-2 px-1 text-center">
-                        <button type="button" data-ba-del-exc="${idx}" aria-label="${L("Hapus pengecualian", "Delete exception")} ${idx + 1}" class="text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-800">×</button>
+                        <button type="button" data-ba-del-exc="${idx}" title="${L("Hapus baris", "Delete row")}" aria-label="${L("Hapus pengecualian", "Delete exception")} ${idx + 1}"
+                          class="inline-flex items-center justify-center w-7 h-7 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors">
+                          <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                        </button>
                       </td>
                     </tr>
                   `).join("")}
@@ -2924,7 +3772,7 @@
                     <th class="py-2.5 px-2 w-40 font-semibold">${L("Nomor / Periode", "Number / Period")}</th>
                     <th class="py-2.5 px-2 font-semibold">${L("Lokasi / Tautan Arsip", "Location / Archive Link")}</th>
                     <th class="py-2.5 px-2 w-44 font-semibold">${L("Status Arsip", "Archive Status")}</th>
-                    <th class="py-2.5 px-2 w-10"></th>
+                    <th class="py-2.5 px-2 w-11 text-center font-semibold" aria-label="${L("Hapus", "Delete")}"></th>
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-[#E2E8F0] dark:divide-slate-800">
@@ -2952,7 +3800,10 @@
                         </select>
                       </td>
                       <td class="py-2 px-1 text-center">
-                        <button type="button" data-ba-del-doc="${idx}" aria-label="${L("Hapus dokumen arsip", "Delete archived document")} ${idx + 1}" class="text-xs font-bold text-rose-600 dark:text-rose-400 hover:text-rose-800">×</button>
+                        <button type="button" data-ba-del-doc="${idx}" title="${L("Hapus baris", "Delete row")}" aria-label="${L("Hapus dokumen arsip", "Delete archived document")} ${idx + 1}"
+                          class="inline-flex items-center justify-center w-7 h-7 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors">
+                          <svg class="w-4 h-4 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                        </button>
                       </td>
                     </tr>
                   `).join("")}
@@ -2966,7 +3817,7 @@
             <h3 class="font-display text-base font-bold text-slate-900 dark:text-white mb-4">${L("6. Status Persetujuan, Catatan Manajer &amp; Paraf Digital", "6. Approval Status, Manager Notes &amp; Digital Signature")}</h3>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-5">
               <div>
-                <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">${L("Status Berita Acara", "Official Report Status")}</label>
+                <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">${L("Status Berita Acara", "Accountability Report Status")}</label>
                 <div class="flex flex-wrap items-center gap-3">
                   ${renderStatusInline(normalizedStatus)}
                   ${isManager ? `
@@ -3023,11 +3874,11 @@
     function renderBeritaAcaraPrintSheet(d) {
       const dateInfo = formatDateByLang(d.dateReport, state.lang);
       const periodInfo = parseAccountingPeriod(d.accountingPeriod, d.dateReport, state.lang);
-      const creator = resolveUserProfileByUsername(state.accounts, d.createdBy, d.createdByName, d.createdByPosition);
-      const manager = resolveUserProfileByUsername(state.accounts, "manajer_fin", d.verifiedBy || "Manajer Keuangan", "Manajer Keuangan");
+      const creator = resolveUserProfileByUsername(state.accounts, d.createdBy, d.createdByName, d.createdByPosition, d.createdByNik);
+      const manager = resolveUserProfileByUsername(state.accounts, d.verifiedByUsername || "manajer_fin", d.verifiedBy || "Manajer Keuangan", "Manajer Keuangan", d.verifiedByNik);
       const staffParaf = state.parafs[d.createdBy] || "";
       const normStatus = normalizeStatus(d.status, "BA");
-      const mgrParaf = (normStatus === "Disetujui" || d.verifiedBy) ? (state.parafs["manajer_fin"] || "") : "";
+      const mgrParaf = (normStatus === "Disetujui" || d.verifiedBy) ? (state.parafs[d.verifiedByUsername || "manajer_fin"] || state.parafs["manajer_fin"] || "") : "";
       const accounts = d.accounts || [];
       const analyses = d.branchAnalyses || [];
       const recs = (d.recommendations || []).filter((r) => r && r.trim());
@@ -3038,11 +3889,11 @@
         <div class="a4-sheet text-[11px] leading-relaxed">
           <!-- Kop Resmi Berita Acara dengan Logo Language Center -->
           <div class="border-b-2 border-[#1E3A8A] pb-3.5 mb-4 flex items-center justify-between gap-4">
-            <div class="flex items-center gap-4">
+            <div class="flex items-center gap-3.5 min-w-0">
               <img src="${LOGO_URL}" alt="Logo Language Center" class="h-12 w-auto object-contain shrink-0" />
-              <div class="border-l border-slate-300 pl-4">
+              <div class="border-l border-slate-300 pl-3.5 min-w-0">
                 <p class="text-[10px] font-bold tracking-wider uppercase text-slate-600">${L("Divisi Akuntansi &amp; Keuangan", "Accounting &amp; Finance Division")}</p>
-                <h1 class="font-display text-xl font-extrabold text-[#1E3A8A] tracking-tight mt-0.5">${L("BERITA ACARA HASIL KERJA", "OFFICIAL REPORT OF WORK RESULTS")}</h1>
+                <h1 data-ba-print-title class="font-display ${state.lang === "en" ? "text-[13.5px] leading-tight whitespace-nowrap" : "text-xl whitespace-nowrap"} font-extrabold text-[#1E3A8A] tracking-tight mt-0.5">${L("BERITA ACARA HASIL KERJA", "ACCOUNTABILITY REPORT OF WORK RESULTS")}</h1>
                 <p class="text-[11px] text-slate-600 mt-0.5">${L("Cabang:", "Branch:")} <span class="font-bold text-slate-900">${escapeHtml(d.branch)}</span> · ${L("Periode Pembukuan:", "Accounting Period:")} <span class="font-bold text-slate-900">${escapeHtml(periodInfo.label)}</span></p>
               </div>
             </div>
@@ -3068,7 +3919,7 @@
               <thead>
                 <tr class="bg-[#1E3A8A] text-white print-navy-head">
                   <th class="border border-[#172554] py-1.5 px-2 w-8 text-center font-semibold">No</th>
-                  <th class="border border-[#172554] py-1.5 px-2 text-left font-semibold">${L("Kode / Nama Akun", "Account Code / Name")}</th>
+                  <th class="border border-[#172554] py-1.5 px-2 text-left font-semibold">${L("Nama Akun", "Account Name")}</th>
                   <th class="border border-[#172554] py-1.5 px-2 w-24 text-left font-semibold">${L("Kategori", "Category")}</th>
                   <th class="border border-[#172554] py-1.5 px-2 w-36 text-center font-semibold">${L("Saldo Tercatat", "Recorded Balance")}</th>
                   <th class="border border-[#172554] py-1.5 px-2 text-left font-semibold">${L("Keterangan / Temuan", "Notes / Findings")}</th>
@@ -3082,7 +3933,7 @@
                   return `
                   <tr>
                     <td class="border border-[#CBD5E1] py-1.5 px-2 text-center font-mono">${i + 1}</td>
-                    <td class="border border-[#CBD5E1] py-1.5 px-2 font-medium text-slate-900">${escapeHtml(acc.codeName || "-")}</td>
+                    <td class="border border-[#CBD5E1] py-1.5 px-2 font-medium text-slate-900">${escapeHtml(tAccountName(acc.codeName, state.lang) || "-")}</td>
                     <td class="border border-[#CBD5E1] py-1.5 px-2">${escapeHtml(tCategory(acc.category, state.lang))}</td>
                     <td class="border border-[#CBD5E1] py-1.5 px-2 font-mono tabular-nums font-semibold ${hasMultipleSaldo ? "" : "text-right"}">
                       ${hasMultipleSaldo
@@ -3212,21 +4063,23 @@
 
           <!-- Kolom Paraf Digital & Nama Terang (Dinamis dari Profil Pengguna) -->
           <div class="grid grid-cols-2 gap-10 print-break-inside-avoid">
-            <div class="text-center border border-slate-300 p-3">
+            <div class="text-center border border-slate-300 p-3" data-ba-sign-card="creator">
               <p class="text-[11px] font-bold text-slate-900" data-ba-sign-title="creator">${L("Dibuat Oleh", "Prepared By")}</p>
+              <p class="text-[10px] font-medium text-slate-600 mt-0.5" data-ba-sign-position="creator">${escapeHtml(tPosition(creator.position, state.lang))} · ${L("Cabang", "Branch")} ${escapeHtml(d.branch)}</p>
               <div class="h-20 flex items-center justify-center my-1.5">
                 ${staffParaf ? `<img src="${staffParaf}" alt="${L("Paraf Staf", "Staff Signature")}" class="max-h-16 object-contain" />` : `<span class="text-[10px] text-slate-300">${L("(Paraf Digital Staf)", "(Staff Digital Signature)")}</span>`}
               </div>
-              <p class="text-[11.5px] font-bold text-slate-900 border-t border-slate-300 pt-1.5">${escapeHtml(creator.fullName)}</p>
-              <p class="text-[10px] text-slate-500">${escapeHtml(tPosition(creator.position, state.lang))} · ${L("Cabang", "Branch")} ${escapeHtml(d.branch)}</p>
+              <p class="text-[11.5px] font-bold text-slate-900 border-t border-slate-300 pt-1.5" data-ba-sign-name="creator">${escapeHtml(creator.fullName)}</p>
+              <p class="text-[10px] font-mono text-slate-600 mt-0.5" data-ba-sign-nik="creator">NIK: ${escapeHtml(creator.nik || "-")}</p>
             </div>
-            <div class="text-center border border-slate-300 p-3">
+            <div class="text-center border border-slate-300 p-3" data-ba-sign-card="approver">
               <p class="text-[11px] font-bold text-slate-900" data-ba-sign-title="approver">${L("Diperiksa &amp; Disetujui Oleh", "Reviewed &amp; Approved By")}</p>
+              <p class="text-[10px] font-medium text-slate-600 mt-0.5" data-ba-sign-position="approver">${escapeHtml(tPosition(manager.position, state.lang))}</p>
               <div class="h-20 flex items-center justify-center my-1.5">
                 ${mgrParaf ? `<img src="${mgrParaf}" alt="${L("Paraf Manajer Keuangan", "Finance Manager Signature")}" class="max-h-16 object-contain" />` : `<span class="text-[10px] text-slate-300">${L("(Menunggu Persetujuan Manajer)", "(Awaiting Manager Approval)")}</span>`}
               </div>
-              <p class="text-[11.5px] font-bold text-slate-900 border-t border-slate-300 pt-1.5">${escapeHtml(manager.fullName)}</p>
-              <p class="text-[10px] text-slate-500">${d.verifiedAt ? L("Disetujui: ", "Approved: ") + formatDateByLang(d.verifiedAt.slice(0, 10), state.lang).formattedShort : escapeHtml(tPosition(manager.position, state.lang))}</p>
+              <p class="text-[11.5px] font-bold text-slate-900 border-t border-slate-300 pt-1.5" data-ba-sign-name="approver">${escapeHtml(manager.fullName)}</p>
+              <p class="text-[10px] font-mono text-slate-600 mt-0.5" data-ba-sign-nik="approver">NIK: ${escapeHtml(manager.nik || "-")}${d.verifiedAt ? ` · ${L("Disetujui:", "Approved:")} ${escapeHtml(formatDateByLang(d.verifiedAt.slice(0, 10), state.lang).formattedShort)}` : ""}</p>
             </div>
           </div>
         </div>
@@ -3241,7 +4094,11 @@
       const d = state.draft;
       if (!d) return "";
       const isER = d.kind === "ER";
-      const creator = resolveUserProfileByUsername(state.accounts, d.createdBy, d.createdByName, d.createdByPosition);
+      const isManager = isManagerRole(state.currentUser);
+      const locked = isReportLocked(d);
+      const lockedForStaff = !isManager && locked;
+      const effectiveTab = lockedForStaff ? "print" : state.editorTab;
+      const creator = resolveUserProfileByUsername(state.accounts, d.createdBy, d.createdByName, d.createdByPosition, d.createdByNik);
 
       return `
         <div class="space-y-5">
@@ -3254,28 +4111,43 @@
               </button>
               <div>
                 <h2 class="font-display text-sm font-bold text-slate-900 dark:text-white">
-                  ${isER ? L("Laporan Kesalahan", "Error Report") : L("Berita Acara Hasil Kerja", "Official Report of Work Results")} · <span class="font-mono">${escapeHtml(d.docNumber)}</span>
+                  ${isER ? L("Laporan Kesalahan", "Error Report") : L("Berita Acara Hasil Kerja", "Accountability Report of Work Results")} · <span class="font-mono">${escapeHtml(d.docNumber)}</span>
                 </h2>
                 <p class="text-[11px] text-slate-500 dark:text-slate-400">${L("Pembuat:", "Created by:")} ${escapeHtml(creator.fullName)} (${escapeHtml(tPosition(creator.position, state.lang))}) · Status: ${escapeHtml(tStatusShort(d.status, state.lang))}</p>
               </div>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-              <div class="flex items-center gap-1 p-1 bg-[#F8FAFC] dark:bg-slate-950/70 rounded-xl border border-[#E2E8F0] dark:border-slate-800">
-                <button type="button" data-editor-tab="form"
-                  class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${state.editorTab === "form" ? "bg-white dark:bg-slate-800 text-[#1E3A8A] dark:text-white shadow-sm" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"}">
-                  ${L("Formulir Input", "Input Form")}
-                </button>
-                <button type="button" data-editor-tab="print"
-                  class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${state.editorTab === "print" ? "bg-white dark:bg-slate-800 text-[#1E3A8A] dark:text-white shadow-sm" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"}">
-                  ${isER ? L("Pratinjau Cetak A5 Lanskap", "A5 Landscape Print Preview") : L("Pratinjau Cetak A4", "A4 Print Preview")}
-                </button>
-              </div>
+              ${lockedForStaff ? `
+                <span data-locked-badge="${escapeHtml(d.id)}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-xl whitespace-nowrap">
+                  <svg class="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  <span>${L("Terkunci (Sudah Disetujui)", "Locked (Approved)")}</span>
+                </span>
+              ` : `
+                <div class="flex items-center gap-1 p-1 bg-[#F8FAFC] dark:bg-slate-950/70 rounded-xl border border-[#E2E8F0] dark:border-slate-800">
+                  <button type="button" data-editor-tab="form"
+                    class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${effectiveTab === "form" ? "bg-white dark:bg-slate-800 text-[#1E3A8A] dark:text-white shadow-sm" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"}">
+                    ${L("Formulir Input", "Input Form")}
+                  </button>
+                  <button type="button" data-editor-tab="print"
+                    class="px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${effectiveTab === "print" ? "bg-white dark:bg-slate-800 text-[#1E3A8A] dark:text-white shadow-sm" : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"}">
+                    ${isER ? L("Pratinjau Cetak A5 Lanskap", "A5 Landscape Print Preview") : L("Pratinjau Cetak A4", "A4 Print Preview")}
+                  </button>
+                </div>
 
-              <button type="button" id="btn-save-draft"
-                class="px-4 py-2 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap">
-                ${L("Simpan Dokumen", "Save Document")}
-              </button>
+                ${isManager && locked ? `
+                  <button type="button" id="btn-editor-unlock"
+                    class="px-3.5 py-2 text-xs font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-200 rounded-xl transition-colors whitespace-nowrap">
+                    ${L("Buka Kunci / Kembalikan ke Revisi", "Unlock / Return to Revision")}
+                  </button>
+                ` : ""}
+
+                <button type="button" id="btn-save-draft"
+                  class="px-4 py-2 text-xs font-medium bg-[#1E3A8A] hover:bg-[#172554] text-white rounded-xl transition-colors whitespace-nowrap">
+                  ${L("Simpan Dokumen", "Save Document")}
+                </button>
+              `}
+
               <button type="button" id="btn-print-a4"
                 class="px-4 py-2 text-xs font-medium border border-[#1E3A8A] bg-white dark:bg-slate-800 hover:bg-[#EFF6FF] dark:hover:bg-slate-700 text-[#1E3A8A] dark:text-white dark:border-slate-600 rounded-xl transition-colors whitespace-nowrap">
                 ${isER ? L("Cetak / Ekspor PDF (A5 Lanskap)", "Print / Export PDF (A5 Landscape)") : L("Cetak / Ekspor PDF (A4)", "Print / Export PDF (A4)")}
@@ -3283,13 +4155,22 @@
             </div>
           </div>
 
-          <!-- Form View (hidden on print) -->
-          <div class="no-print ${state.editorTab === "form" ? "block" : "hidden"}">
-            ${isER ? renderErrorReportForm(d) : renderBeritaAcaraForm(d)}
-          </div>
+          ${lockedForStaff ? `
+            <div class="no-print bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-2xl px-4 py-3 text-xs text-teal-900 dark:text-teal-200 flex items-center gap-2.5">
+              <svg class="w-4 h-4 shrink-0 text-teal-700 dark:text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <span>${L("Dokumen ini berstatus sudah disetujui dan dikunci secara otomatis. Staf hanya dapat melihat pratinjau serta mencetak atau mengunduh PDF. Hubungi Manajer Keuangan apabila diperlukan revisi susulan.", "This document is approved and locked automatically. Staff can only preview and print/export PDF. Contact the Finance Manager if follow-up revisions are required.")}</span>
+            </div>
+          ` : ""}
+
+          <!-- Form View (hidden on print & locked staff mode) -->
+          ${lockedForStaff ? "" : `
+            <div class="no-print ${effectiveTab === "form" ? "block" : "hidden"}">
+              ${isER ? renderErrorReportForm(d) : renderBeritaAcaraForm(d)}
+            </div>
+          `}
 
           <!-- Print Preview Stage (always visible during print!) -->
-          <div id="print-stage" class="${state.editorTab === "print" ? "block overflow-x-auto pb-2" : "hidden print:block"}">
+          <div id="print-stage" class="${effectiveTab === "print" ? "block overflow-x-auto pb-2" : "hidden print:block"}">
             ${isER ? `
               <div class="no-print text-center mb-2">
                 <span class="inline-block text-[11px] font-mono text-slate-500 dark:text-slate-400">
@@ -3298,6 +4179,196 @@
               </div>
             ` : ""}
             ${isER ? renderErrorReportPrintSheet(d) : renderBeritaAcaraPrintSheet(d)}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // VIEW: MATRIKS AKUN BULANAN (JAN - DES)
+    // =========================================================================
+
+    function renderMonthlyMatrixView() {
+      const u = state.currentUser;
+      const isManager = isManagerRole(u);
+      const allowedBranches = getAllowedBranchesForUser(u);
+      if (!isManager && state.matrixBranch !== "ALL" && !allowedBranches.includes(state.matrixBranch)) {
+        state.matrixBranch = allowedBranches[0] || "ALL";
+      }
+      if (!isManager && allowedBranches.length === 1 && state.matrixBranch === "ALL") {
+        state.matrixBranch = allowedBranches[0];
+      }
+
+      const allReports = getVisibleReportsForUser(state.reportsByUser, u);
+      const matrix = computeMonthlyAccountMatrix(allReports, {
+        branch: state.matrixBranch,
+        category: state.matrixCategory,
+        year: state.matrixYear,
+        allowedBranches,
+        serverMatrix: state.matrixBulanan,
+        useServerMatrix: Array.isArray(state.matrixBulanan) && state.matrixBulanan.length > 0,
+      });
+
+      const monthCols = state.lang === "en"
+        ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        : ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+      return `
+        <div class="space-y-5">
+          <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div>
+              <h2 class="font-display text-lg font-bold text-slate-900 dark:text-white">
+                ${L("Matriks Akun Bulanan (Januari – Desember)", "Monthly Account Matrix (January – December)")}
+              </h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                ${isManager
+                  ? L("Rekapitulasi saldo akun Neraca & Laba/Rugi per bulan di seluruh cabang untuk audit tren tahunan.", "Monthly summary of Balance Sheet & Profit/Loss accounts across all branches for annual trend audit.")
+                  : L(`Rekapitulasi saldo akun bulanan terbatas pada cakupan cabang akses Anda (${escapeHtml(u.branchAccessLabel)}).`, `Monthly account summary scoped to your assigned branches (${escapeHtml(u.branchAccessLabel)}).`)}
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-end gap-2.5">
+              <div>
+                <label for="matrix-filter-branch" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">${L("Pilih Cabang", "Select Branch")}</label>
+                <select id="matrix-filter-branch"
+                  class="px-3 py-1.5 text-sm border border-[#E2E8F0] dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200">
+                  ${(isManager || allowedBranches.length > 1) ? `<option value="ALL" ${state.matrixBranch === "ALL" ? "selected" : ""}>${isManager ? L("Semua Cabang", "All Branches") : L("Semua Cabang Akses", "All Allowed Branches")}</option>` : ""}
+                  ${allowedBranches.map((b) => `<option value="${escapeHtml(b)}" ${state.matrixBranch === b ? "selected" : ""}>${escapeHtml(b)}</option>`).join("")}
+                </select>
+              </div>
+
+              <div>
+                <label for="matrix-filter-category" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">${L("Kategori", "Category")}</label>
+                <select id="matrix-filter-category"
+                  class="px-3 py-1.5 text-sm border border-[#E2E8F0] dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200">
+                  <option value="ALL" ${state.matrixCategory === "ALL" ? "selected" : ""}>${L("Semua", "All")}</option>
+                  <option value="Neraca" ${state.matrixCategory === "Neraca" ? "selected" : ""}>${tCategory("Neraca", state.lang)}</option>
+                  <option value="Laba/Rugi" ${state.matrixCategory === "Laba/Rugi" ? "selected" : ""}>${tCategory("Laba/Rugi", state.lang)}</option>
+                </select>
+              </div>
+
+              <div>
+                <label for="matrix-filter-year" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">${L("Tahun", "Year")}</label>
+                <select id="matrix-filter-year"
+                  class="px-3 py-1.5 text-sm font-mono border border-[#E2E8F0] dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950/70 text-slate-800 dark:text-slate-200">
+                  ${matrix.availableYears.map((yr) => `<option value="${escapeHtml(yr)}" ${matrix.year === yr ? "selected" : ""}>${escapeHtml(yr)}</option>`).join("")}
+                </select>
+              </div>
+
+              <button type="button" id="btn-export-matrix-csv"
+                class="inline-flex items-center gap-1.5 px-4 py-2 bg-[#1E3A8A] hover:bg-[#172554] text-white text-xs font-medium rounded-xl transition-colors whitespace-nowrap shrink-0">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>${L("Export CSV", "Export CSV")}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl overflow-hidden">
+            ${matrix.rows.length === 0 ? `
+              <div class="p-12 text-center">
+                <p class="font-display text-base font-semibold text-slate-800 dark:text-slate-100">${L("Belum ada data akun Berita Acara untuk penyaring ini", "No Accountability Report account data for this filter yet")}</p>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">${L("Buat dan simpan Berita Acara beserta rincian saldo akun untuk menampilkan rekap Jan–Des secara otomatis.", "Create and save an Accountability Report with account balances to automatically populate the Jan–Dec matrix.")}</p>
+              </div>
+            ` : `
+              <div class="overflow-x-auto">
+                <table id="monthly-matrix-table" class="w-full text-xs">
+                  <thead>
+                    <tr class="bg-[#1E3A8A] dark:bg-slate-800 text-white">
+                      <th class="py-3 px-3 text-left font-semibold whitespace-nowrap">${L("Kategori", "Category")}</th>
+                      <th class="py-3 px-3 text-left font-semibold whitespace-nowrap">${L("Nama Akun", "Account Name")}</th>
+                      ${monthCols.map((m) => `<th class="py-3 px-2.5 text-right font-semibold whitespace-nowrap">${escapeHtml(m)}</th>`).join("")}
+                      <th class="py-3 px-3 text-right font-bold whitespace-nowrap bg-[#172554] dark:bg-slate-950">${L("Total", "Total")}</th>
+                    </tr>
+                  </thead>
+                  <tbody class="divide-y divide-[#E2E8F0] dark:divide-slate-800">
+                    ${matrix.rows.map((r) => `
+                      <tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                        <td class="py-2.5 px-3 whitespace-nowrap">
+                          <span class="inline-block px-2 py-0.5 rounded-md text-[11px] font-medium ${r.category === "Neraca" ? "bg-blue-50 dark:bg-blue-950/60 text-[#1E3A8A] dark:text-blue-200" : "bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200"}">
+                            ${escapeHtml(tCategory(r.category, state.lang))}
+                          </span>
+                        </td>
+                        <td class="py-2.5 px-3 font-medium text-slate-900 dark:text-slate-100 whitespace-nowrap">${escapeHtml(tAccountName(r.codeName, state.lang))}</td>
+                        ${(r.months || []).map((val) => `
+                          <td class="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap ${val === 0 ? "text-slate-400 dark:text-slate-600" : "text-slate-800 dark:text-slate-200"}">
+                            ${escapeHtml(formatThousandsID(val))}
+                          </td>
+                        `).join("")}
+                        <td class="py-2.5 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap bg-slate-50 dark:bg-slate-950/50 text-[#1E3A8A] dark:text-blue-300">
+                          ${escapeHtml(formatThousandsID(r.total))}
+                        </td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                  <tfoot>
+                    <tr class="bg-slate-100 dark:bg-slate-800/80 border-t-2 border-[#CBD5E1] dark:border-slate-700 font-bold text-slate-900 dark:text-white">
+                      <td colspan="2" class="py-3 px-3 text-left">${L("Total Keseluruhan", "Grand Total")}</td>
+                      ${matrix.columnTotals.map((t) => `<td class="py-3 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">${escapeHtml(formatThousandsID(t))}</td>`).join("")}
+                      <td class="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-[#1E3A8A] dark:text-blue-300">${escapeHtml(formatThousandsID(matrix.grandTotal))}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // MODAL: PARAF DEFAULT PENGGUNA (TOP-RIGHT QUICK ACCESS)
+    // =========================================================================
+
+    function renderDefaultParafModal() {
+      if (!state.parafModalOpen || !state.currentUser) return "";
+      const u = state.currentUser;
+      const myParaf = state.parafs[u.username] || "";
+      return `
+        <div id="default-paraf-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="paraf-modal-title">
+          <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4 mb-4">
+              <div>
+                <h3 id="paraf-modal-title" class="font-display text-base font-bold text-slate-900 dark:text-white">
+                  ${L("Paraf Default Pengguna", "Default User Signature")}
+                </h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  ${escapeHtml(u.fullName)} · ${escapeHtml(tPosition(u.position || u.role, state.lang))}
+                </p>
+              </div>
+              <button type="button" id="btn-close-paraf-modal" aria-label="${L("Tutup modal paraf default", "Close default signature modal")}"
+                class="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">${L("Tutup", "Close")}</button>
+            </div>
+
+            <div class="space-y-4">
+              <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                ${L("Unggah gambar paraf digital (PNG atau JPG) satu kali di sini. Paraf default ini otomatis terpasang saat Anda membuat Laporan Kesalahan / Berita Acara baru atau saat Manajer melakukan approval.", "Upload your digital signature image (PNG or JPG) once here. This default signature is automatically attached when creating new Error/Accountability Reports or upon Manager approval.")}
+              </p>
+
+              <div class="w-full h-32 border border-dashed border-[#CBD5E1] dark:border-slate-700 rounded-xl bg-white flex items-center justify-center overflow-hidden p-3">
+                ${myParaf
+                  ? `<img src="${myParaf}" alt="${L("Paraf Default", "Default Signature")} ${escapeHtml(u.fullName)}" class="max-h-24 object-contain" />`
+                  : `<span class="text-xs text-slate-400">${L("Belum ada paraf default tersimpan", "No default signature saved yet")}</span>`}
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <div class="flex items-center gap-2">
+                  <label class="px-4 py-2 bg-[#1E3A8A] hover:bg-[#172554] text-white text-xs font-medium rounded-xl cursor-pointer transition-colors">
+                    ${L("Unggah Paraf (PNG/JPG)", "Upload Signature (PNG/JPG)")}
+                    <input type="file" accept="image/png,image/jpeg" data-upload-paraf="${escapeHtml(u.username)}" class="sr-only" />
+                  </label>
+                  ${myParaf ? `
+                    <button type="button" data-clear-paraf="${escapeHtml(u.username)}"
+                      class="px-3 py-2 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-xs font-medium rounded-xl transition-colors">
+                      ${L("Hapus", "Remove")}
+                    </button>
+                  ` : ""}
+                </div>
+                <button type="button" id="btn-goto-profile-from-modal"
+                  class="text-xs font-medium text-[#1E3A8A] dark:text-blue-300 hover:underline">
+                  ${L("Buka Profil Lengkap →", "Open Full Profile →")}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       `;
@@ -3322,23 +4393,26 @@
         fullName: "",
         username: "",
         password: "",
+        nik: "",
         position: STAFF_POSITIONS[0],
         branches: getDefaultBranchesForPosition(STAFF_POSITIONS[0]),
       };
+      const profileNikRequired = !isInternPosition(u.position);
+      const newUserNikRequired = !isInternPosition(nu.position);
 
       return `
         <div class="${isManager ? "max-w-4xl" : "max-w-3xl"} space-y-6">
-          <!-- Informasi Data Diri (Editable Nama Staf & Posisi) -->
+          <!-- Informasi Data Diri (Editable Nama Staf, Posisi & NIK) -->
           <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6">
             <div class="mb-4">
               <h2 class="font-display text-lg font-bold text-slate-900 dark:text-white">${L("Informasi Data Diri", "Personal Profile Information")}</h2>
               <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                ${L("Perubahan Nama Staf dan Posisi otomatis diperbarui pada bagian &ldquo;Dibuat Oleh&rdquo; di seluruh output laporan Berita Acara &amp; Laporan Kesalahan.", "Changes to Staff Name and Position automatically update the &ldquo;Prepared By&rdquo; section across all Official Report &amp; Error Report outputs.")}
+                ${L("Perubahan Nama Staf, Posisi, dan NIK otomatis diperbarui pada bagian &ldquo;Dibuat Oleh&rdquo; / &ldquo;Diperiksa &amp; Disetujui Oleh&rdquo; di seluruh output laporan Berita Acara &amp; Laporan Kesalahan.", "Changes to Staff Name, Position, and Employee ID (NIK) automatically update across all Accountability Report &amp; Error Report outputs.")}
               </p>
             </div>
 
             <form id="profile-form" class="space-y-4">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label for="profile-fullname" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">${L("Nama Staf / Lengkap", "Staff / Full Name")}</label>
                   <input id="profile-fullname" type="text" required value="${escapeHtml(u.fullName)}"
@@ -3354,6 +4428,15 @@
                       <option value="${escapeHtml(pos)}" ${u.position === pos ? "selected" : ""}>${escapeHtml(tPosition(pos, state.lang))}</option>
                     `).join("")}
                   </select>
+                </div>
+
+                <div>
+                  <label for="profile-nik" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    NIK <span id="profile-nik-badge" class="text-[11px] font-normal text-slate-400">${profileNikRequired ? "" : `(${L("Tidak wajib untuk Magang", "Optional for Interns")})`}</span>
+                  </label>
+                  <input id="profile-nik" type="text" ${profileNikRequired ? "required" : ""} value="${escapeHtml(u.nik || "")}"
+                    placeholder="${profileNikRequired ? L("Contoh: 010101", "Example: 010101") : L("Opsional untuk Magang (Contoh: 010101)", "Optional for Interns (Example: 010101)")}"
+                    class="w-full px-3.5 py-2 text-sm font-mono bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500" />
                 </div>
               </div>
 
@@ -3452,7 +4535,7 @@
                         <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td class="py-2.5 px-3">
                             <div class="font-semibold text-slate-900 dark:text-white">${escapeHtml(acc.fullName)}</div>
-                            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(tPosition(acc.position, state.lang))} · ${escapeHtml(tRole(acc.role, state.lang))}</div>
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">${escapeHtml(tPosition(acc.position, state.lang))} · ${escapeHtml(tRole(acc.role, state.lang))}${acc.nik ? ` · <span class="font-mono">NIK: ${escapeHtml(acc.nik)}</span>` : ""}</div>
                           </td>
                           <td class="py-2.5 px-3 font-mono font-semibold text-[#1E3A8A] dark:text-blue-300">${escapeHtml(acc.username)}</td>
                           <td class="py-2.5 px-3 text-slate-600 dark:text-slate-300 max-w-[200px]">${escapeHtml(acc.branchAccessLabel === "Semua Cabang" ? L("Semua Cabang", "All Branches") : acc.branchAccessLabel)}</td>
@@ -3519,6 +4602,15 @@
                         placeholder="${L("Minimal 6 karakter", "Minimum 6 characters")}"
                         class="w-full px-3.5 py-2 text-sm font-mono bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500" />
                     </div>
+
+                    <div class="sm:col-span-2">
+                      <label for="new-user-nik" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                        NIK${newUserNikRequired ? "" : ` <span class="text-[11px] font-normal text-slate-400">(${L("Tidak wajib untuk Magang", "Optional for Interns")})</span>`}
+                      </label>
+                      <input id="new-user-nik" type="text" ${newUserNikRequired ? "required" : ""} value="${escapeHtml(nu.nik || "")}"
+                        placeholder="${newUserNikRequired ? L("Contoh: 010101", "Example: 010101") : L("Opsional untuk Magang (Contoh: 010101)", "Optional for Interns (Example: 010101)")}"
+                        class="w-full px-3.5 py-2 text-sm font-mono bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500" />
+                    </div>
                   </div>
 
                   <div>
@@ -3553,7 +4645,7 @@
           <div class="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl p-6">
             <h3 class="font-display text-base font-bold text-slate-900 dark:text-white">${L("Paraf Digital Resmi", "Official Digital Signature")}</h3>
             <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-4">
-              ${L("Unggah gambar tanda tangan/paraf berlatar transparan (PNG atau JPG). Paraf ini otomatis disematkan pada lembar cetak Laporan Kesalahan dan Berita Acara Hasil Kerja Anda.", "Upload a transparent signature image (PNG or JPG). This signature is automatically embedded on your Error Report and Official Report printouts.")}
+              ${L("Unggah gambar tanda tangan/paraf berlatar transparan (PNG atau JPG). Paraf ini otomatis disematkan pada lembar cetak Laporan Kesalahan dan Berita Acara Hasil Kerja Anda.", "Upload a transparent signature image (PNG or JPG). This signature is automatically embedded on your Error Report and Accountability Report printouts.")}
             </p>
             <div class="flex flex-col sm:flex-row items-start sm:items-center gap-5">
               <div class="w-48 h-24 border border-dashed border-[#CBD5E1] dark:border-slate-700 rounded-xl bg-white flex items-center justify-center overflow-hidden p-2">
@@ -3600,7 +4692,7 @@
       if (!m || !isManagerRole(state.currentUser)) return "";
       const isER = m.kind === "ER";
       const normStatus = normalizeStatus(m.status, m.kind);
-      const mgrParaf = state.parafs["manajer_fin"] || "";
+      const mgrParaf = state.parafs[state.currentUser.username] || state.parafs["manajer_fin"] || "";
       const creator = resolveUserProfileByUsername(state.accounts, m.createdBy, m.createdByName, m.createdByPosition);
 
       return `
@@ -3645,23 +4737,36 @@
               </div>
 
               <div class="p-3.5 border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-950/50">
-                <p class="text-xs font-semibold text-slate-700 dark:text-slate-200 mb-2">${L("Paraf Digital Manajer Keuangan", "Finance Manager Digital Signature")}</p>
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <p class="text-xs font-semibold text-slate-700 dark:text-slate-200">${L("Paraf Digital Manajer Keuangan", "Finance Manager Digital Signature")}</p>
+                  ${mgrParaf ? `<span class="text-[11px] font-medium text-teal-700 dark:text-teal-300">${L("Paraf default aktif", "Default signature active")}</span>` : ""}
+                </div>
                 <div class="flex items-center gap-3">
                   <div class="w-28 h-14 bg-white border border-slate-200 rounded-lg flex items-center justify-center overflow-hidden">
                     ${mgrParaf ? `<img src="${mgrParaf}" alt="${L("Paraf Manajer", "Manager Signature")}" class="max-h-12 object-contain" />` : `<span class="text-[11px] text-slate-400">${L("Belum ada", "None yet")}</span>`}
                   </div>
                   <label class="px-3 py-1.5 text-xs font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl cursor-pointer">
                     ${L("Unggah / Ganti Paraf", "Upload / Replace Signature")}
-                    <input type="file" accept="image/png,image/jpeg" data-upload-paraf="manajer_fin" class="sr-only" />
+                    <input type="file" accept="image/png,image/jpeg" data-upload-paraf="${escapeHtml(state.currentUser.username)}" class="sr-only" />
                   </label>
                 </div>
               </div>
 
-              <div class="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button type="button" id="btn-cancel-mgr-modal"
-                  class="px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl">${L("Batal", "Cancel")}</button>
-                <button type="button" id="btn-submit-mgr-verify"
-                  class="px-4 py-2 text-xs font-medium bg-brand-600 hover:bg-brand-700 text-white rounded-xl">${L("Simpan Verifikasi &amp; Perbarui ke Staf", "Save Verification &amp; Update Staff")}</button>
+              <div class="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <div>
+                  ${isReportLocked(m) ? `
+                    <button type="button" id="btn-modal-mgr-unlock"
+                      class="px-3.5 py-2 text-xs font-medium bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-700 hover:bg-amber-100 text-amber-800 dark:text-amber-200 rounded-xl">
+                      ${L("Buka Kunci / Kembalikan ke Revisi", "Unlock / Return to Revision")}
+                    </button>
+                  ` : ""}
+                </div>
+                <div class="flex items-center gap-2.5">
+                  <button type="button" id="btn-cancel-mgr-modal"
+                    class="px-4 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl">${L("Batal", "Cancel")}</button>
+                  <button type="button" id="btn-submit-mgr-verify"
+                    class="px-4 py-2 text-xs font-medium bg-brand-600 hover:bg-brand-700 text-white rounded-xl">${L("Simpan Verifikasi &amp; Perbarui ke Staf", "Save Verification &amp; Update Staff")}</button>
+                </div>
               </div>
             </div>
           </div>
@@ -3676,19 +4781,23 @@
     function renderWorkspace() {
       const u = state.currentUser;
       const isManager = isManagerRole(u);
+      const revCounts = getStaffRevisionCounts(state.reportsByUser, u);
+      const hasMyParaf = Boolean(state.parafs[u.username]);
 
       const navIcons = {
         dashboard: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>`,
         er: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M12 11v4"/><circle cx="12" cy="18" r="0.6" fill="currentColor"/></svg>`,
         ba: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>`,
+        matrix: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 4v16"/><path d="M15 10v10"/></svg>`,
         profile: `<svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5a7 7 0 0 1 14 0"/></svg>`,
       };
 
       const navItems = [
-        ...(isManager ? [{ id: "dashboard", label: L("Dasbor Eksekutif", "Executive Dashboard"), icon: navIcons.dashboard }] : []),
-        { id: "er", label: L("Laporan Kesalahan", "Error Report"), icon: navIcons.er },
-        { id: "ba", label: L("Berita Acara (BAHK)", "Official Report (BAHK)"), icon: navIcons.ba },
-        { id: "profile", label: L("Profil Pengguna", "User Profile"), icon: navIcons.profile },
+        ...(isManager ? [{ id: "dashboard", label: L("Dasbor Eksekutif", "Executive Dashboard"), icon: navIcons.dashboard, badge: 0 }] : []),
+        { id: "er", label: L("Laporan Kesalahan", "Error Report"), icon: navIcons.er, badge: revCounts.er },
+        { id: "ba", label: L("Berita Acara (BAHK)", "Accountability Report (BAHK)"), icon: navIcons.ba, badge: revCounts.ba },
+        { id: "matrix", label: L("Matriks Bulanan", "Monthly Matrix"), icon: navIcons.matrix, badge: 0 },
+        { id: "profile", label: L("Profil Pengguna", "User Profile"), icon: navIcons.profile, badge: 0 },
       ];
 
       const initials = (u.fullName || u.username || "U")
@@ -3707,6 +4816,8 @@
         mainHtml = renderReportList("ER");
       } else if (state.activeNav === "ba") {
         mainHtml = renderReportList("BA");
+      } else if (state.activeNav === "matrix") {
+        mainHtml = renderMonthlyMatrixView();
       } else if (state.activeNav === "profile") {
         mainHtml = renderProfileView();
       } else {
@@ -3716,7 +4827,8 @@
       const headerTitleMap = {
         dashboard: L("Dasbor Eksekutif Manajer", "Manager Executive Dashboard"),
         er: L("Modul Laporan Kesalahan", "Error Report Module"),
-        ba: L("Modul Berita Acara Hasil Kerja", "Official Report Module"),
+        ba: L("Modul Berita Acara Hasil Kerja", "Accountability Report Module"),
+        matrix: L("Matriks Akun Bulanan (Jan–Des)", "Monthly Account Matrix (Jan–Dec)"),
         profile: L("Profil Pengguna & Paraf Digital", "User Profile & Digital Signature"),
       };
 
@@ -3731,7 +4843,7 @@
               </div>
               <div class="min-w-0">
                 <span class="font-display font-bold text-sm sm:text-base tracking-tight text-white block leading-none">SIM-BAER</span>
-                <span class="text-[10.5px] font-medium text-blue-100 block mt-1 leading-tight">${L("Sistem Informasi Berita Acara &amp; Laporan Kesalahan", "Official Report &amp; Error Report Information System")}</span>
+                <span class="text-[10.5px] font-medium text-blue-100 block mt-1 leading-tight">${L("Sistem Informasi Berita Acara &amp; Laporan Kesalahan", "Accountability Report &amp; Error Report Information System")}</span>
               </div>
             </div>
 
@@ -3743,7 +4855,7 @@
               </button>
               <button type="button" id="btn-top-new-ba"
                 class="px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:py-2 sm:text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/25 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl transition-colors whitespace-nowrap shrink-0">
-                ${L("+ Berita Acara", "+ Official Report")}
+                ${L("+ Berita Acara", "+ Accountability Report")}
               </button>
               ${renderThemeToggleButton("!px-2.5 !py-1.5 !text-[11px] sm:!px-3 sm:!py-2 sm:!text-xs", true)}
               ${renderLangToggleButton("!px-2 !py-1.5 sm:!px-2.5 sm:!py-2", true)}
@@ -3761,15 +4873,21 @@
               <nav aria-label="${L("Menu Utama", "Main Menu")}" class="p-2.5 lg:py-4 lg:px-2 flex lg:flex-col items-center gap-1.5 lg:gap-2.5 overflow-x-auto lg:overflow-visible">
                 ${navItems.map((item) => {
                   const active = state.activeNav === item.id;
+                  const badgeCount = Number(item.badge) || 0;
                   return `
-                    <button type="button" data-nav="${item.id}" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}"
+                    <button type="button" data-nav="${item.id}" aria-label="${escapeHtml(item.label)}${badgeCount > 0 ? ` (${badgeCount} ${L("revisi", "revision")})` : ""}" title="${escapeHtml(item.label)}"
                       class="group relative flex items-center justify-center gap-2 px-3 py-2 lg:px-0 lg:py-0 lg:w-11 lg:h-11 rounded-xl text-xs font-medium transition-all whitespace-nowrap shrink-0 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A] ${active ? "bg-[#1E3A8A] text-white shadow-sm shadow-[#1E3A8A]/25" : "text-slate-600 dark:text-slate-300 hover:bg-[#EFF6FF] dark:hover:bg-slate-800 hover:text-[#1E3A8A] dark:hover:text-white"}">
                       ${item.icon}
                       <span class="lg:hidden">${escapeHtml(item.label)}</span>
+                      ${badgeCount > 0 ? `
+                        <span data-rev-badge="${item.id}" class="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-bold leading-none shadow-sm ring-2 ring-white dark:ring-slate-900 lg:absolute lg:-top-1 lg:-right-1">
+                          ${badgeCount}
+                        </span>
+                      ` : ""}
                       <span role="tooltip"
                         class="sidebar-tooltip hidden lg:block pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-visible:opacity-100 group-focus-visible:visible transition-all duration-150 translate-x-1 group-hover:translate-x-0 absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 rounded-lg bg-[#0F172A] dark:bg-slate-800 text-white text-xs font-semibold whitespace-nowrap shadow-lg border border-slate-700/60 z-50">
                         <span class="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-[#0F172A] dark:border-r-slate-800"></span>
-                        ${escapeHtml(item.label)}
+                        ${escapeHtml(item.label)}${badgeCount > 0 ? ` (${badgeCount} ${L("Revisi", "Revision")})` : ""}
                       </span>
                     </button>
                   `;
@@ -3797,10 +4915,18 @@
                 <h1 class="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
                   ${escapeHtml(headerTitleMap[state.activeNav] || "SIM-BAER")}
                 </h1>
-                <div class="text-xs text-slate-500 dark:text-slate-400">
-                  <span>${escapeHtml(tPosition(u.position || u.role, state.lang))}</span>
-                  <span aria-hidden="true"> · </span>
-                  <span class="font-medium text-slate-700 dark:text-slate-200">${escapeHtml(u.fullName)}</span>
+                <div id="top-user-paraf-bar" class="flex flex-wrap items-center gap-2.5 text-xs text-slate-500 dark:text-slate-400">
+                  <div>
+                    <span>${escapeHtml(tPosition(u.position || u.role, state.lang))}</span>
+                    <span aria-hidden="true"> · </span>
+                    <span class="font-medium text-slate-700 dark:text-slate-200">${escapeHtml(u.fullName)}</span>
+                  </div>
+                  <button type="button" id="btn-open-paraf-modal"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-[#1E3A8A] dark:text-blue-300 rounded-xl transition-colors whitespace-nowrap">
+                    <span class="w-2 h-2 rounded-full ${hasMyParaf ? "bg-teal-500" : "bg-amber-400"}"></span>
+                    <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                    <span>${L("Paraf Default", "Default Signature")}</span>
+                  </button>
                 </div>
               </div>
               ${mainHtml}
@@ -3808,12 +4934,110 @@
           </div>
         </div>
         ${renderManagerVerifyModal()}
+        ${renderDefaultParafModal()}
       `;
     }
 
     // =========================================================================
     // RENDER & EVENT DELEGATION
     // =========================================================================
+
+    function refreshErBalanceIndicators(draft) {
+      if (!draft || draft.kind !== "ER") return;
+      const bal = validateErrorReportBalance(draft);
+      const badge = document.getElementById("er-overall-balance-badge");
+      if (badge) {
+        badge.className = `inline-flex items-center px-2.5 py-0.5 text-[11px] font-semibold rounded-lg border ${
+          bal.ok
+            ? "bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800"
+            : "bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+        }`;
+        badge.textContent = bal.ok
+          ? L("✓ Jurnal Koreksi Balance", "✓ Correction Balanced")
+          : L("⚠ Jurnal Koreksi Belum Balance", "⚠ Correction Unbalanced");
+      }
+
+      (bal.rows || []).forEach((rb) => {
+        const errBar = document.querySelector(`[data-er-balance-err="${rb.rowIndex}"]`);
+        if (errBar) {
+          const errStatusCls = rb.errDebit !== rb.errCredit
+            ? "text-amber-700 dark:text-amber-300"
+            : (rb.errHasAmount ? "text-teal-700 dark:text-teal-300" : "text-slate-400");
+          const errStatusText = rb.errDebit !== rb.errCredit
+            ? L(`Selisih ${formatCurrencyIDR(rb.errDiff)}`, `Diff ${formatCurrencyIDR(rb.errDiff)}`)
+            : (rb.errHasAmount ? L("✓ Balance", "✓ Balanced") : L("Nominal 0", "Zero amount"));
+          errBar.innerHTML = `<span class="font-mono text-slate-600 dark:text-slate-300 tabular-nums">D: ${formatCurrencyIDR(rb.errDebit)} · K: ${formatCurrencyIDR(rb.errCredit)}</span><span class="font-semibold ${errStatusCls}">${escapeHtml(errStatusText)}</span>`;
+        }
+
+        const corrBar = document.querySelector(`[data-er-balance-corr="${rb.rowIndex}"]`);
+        if (corrBar) {
+          const corrStatusCls = rb.corrBalanced
+            ? "text-emerald-700 dark:text-emerald-300"
+            : "text-rose-700 dark:text-rose-300";
+          const corrStatusText = rb.corrBalanced
+            ? L("✓ Balance", "✓ Balanced")
+            : (rb.corrDebit !== rb.corrCredit
+                ? L(`⚠ Tidak Balance (Selisih ${formatCurrencyIDR(rb.corrDiff)})`, `⚠ Unbalanced (Diff ${formatCurrencyIDR(rb.corrDiff)})`)
+                : L("⚠ Isi Debit & Kredit > 0", "⚠ Enter Debit & Credit > 0"));
+          corrBar.innerHTML = `<span class="font-mono text-slate-600 dark:text-slate-300 tabular-nums">D: ${formatCurrencyIDR(rb.corrDebit)} · K: ${formatCurrencyIDR(rb.corrCredit)}</span><span class="font-semibold ${corrStatusCls}">${escapeHtml(corrStatusText)}</span>`;
+        }
+      });
+    }
+
+    function exportMonthlyMatrixCsv() {
+      if (!state.currentUser) return;
+      const allowedBranches = getAllowedBranchesForUser(state.currentUser);
+      const allReports = getVisibleReportsForUser(state.reportsByUser, state.currentUser);
+      const matrix = computeMonthlyAccountMatrix(allReports, {
+        branch: state.matrixBranch,
+        category: state.matrixCategory,
+        year: state.matrixYear,
+        allowedBranches,
+        serverMatrix: state.matrixBulanan,
+        useServerMatrix: Array.isArray(state.matrixBulanan) && state.matrixBulanan.length > 0,
+      });
+      const csvContent = matrixRowsToCSV(matrix, state.lang);
+      const branchSlug = String(state.matrixBranch || "Semua").replace(/[^A-Za-z0-9_-]+/g, "_");
+      const filename = `Matriks_Bulanan_${branchSlug}_${matrix.year}.csv`;
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(L(`Berkas ${filename} berhasil diunduh.`, `File ${filename} downloaded.`), "success");
+    }
+
+    function handleManagerUnlockAction(reportId, ownerUsername, customNote) {
+      const res = unlockReportToRevision(state.reportsByUser, reportId, ownerUsername, state.currentUser, customNote);
+      if (!res.ok) {
+        showToast(res.error, "error");
+        return;
+      }
+      state.reportsByUser = res.reportsByUser;
+      saveReportsByUser(state.reportsByUser);
+      if (state.draft && state.draft.id === reportId) {
+        state.draft = normalizeReportRecord(JSON.parse(JSON.stringify(res.updatedReport)));
+        state.editorTab = "form";
+      }
+      if (state.managerVerifyModal && state.managerVerifyModal.id === reportId) {
+        state.managerVerifyModal = null;
+      }
+      showToast(
+        L(
+          `Kunci dokumen ${res.updatedReport.docNumber} dibuka & dikembalikan ke status Revisi.`,
+          `Document ${res.updatedReport.docNumber} unlocked & returned to Revision status.`
+        ),
+        "info"
+      );
+      if (WEB_APP_URL) {
+        syncToGoogleSheets({ silent: true });
+      }
+      render();
+    }
 
     function getPrintPageConfig(kind) {
       if (kind === "ER") {
@@ -3904,9 +5128,13 @@
         state.activeNav = isManagerRole(found) ? "dashboard" : "er";
         state.viewMode = "list";
         state.draft = null;
+        state.parafModalOpen = false;
         saveSession(found.username);
         showToast(L(`Selamat datang, ${found.fullName}.`, `Welcome, ${found.fullName}.`), "success");
         render();
+        if (WEB_APP_URL) {
+          pullFromGoogleSheets({ silent: true });
+        }
         return;
       }
 
@@ -3914,8 +5142,13 @@
         e.preventDefault();
         const newName = (document.getElementById("profile-fullname").value || "").trim();
         const newPos = document.getElementById("profile-position").value;
+        const newNik = (document.getElementById("profile-nik")?.value || "").trim();
         if (!newName) {
           showToast(L("Nama Staf tidak boleh kosong.", "Staff Name cannot be empty."), "error");
+          return;
+        }
+        if (!isInternPosition(newPos) && !newNik) {
+          showToast(L("NIK wajib diisi untuk posisi non-magang.", "Employee ID (NIK) is required for non-intern positions."), "error");
           return;
         }
         const uname = state.currentUser.username;
@@ -3923,14 +5156,14 @@
 
         state.accounts = state.accounts.map((acc) => {
           if (acc.username === uname) {
-            return { ...acc, fullName: newName, position: newPos };
+            return { ...acc, fullName: newName, position: newPos, nik: newNik };
           }
           return acc;
         });
         saveAccounts(state.accounts);
         state.currentUser = state.accounts.find((a) => a.username === uname);
 
-        // Sync updated name & position into reports created/verified by this user
+        // Sync updated name, position & NIK into reports created/verified by this user
         const userReps = state.reportsByUser[uname];
         if (Array.isArray(userReps)) {
           state.reportsByUser[uname] = userReps.map((rep) => {
@@ -3938,6 +5171,7 @@
               ...rep,
               createdByName: newName,
               createdByPosition: newPos,
+              createdByNik: newNik,
             };
             if (rep.kind === "ER" && (!rep.personInCharge || rep.personInCharge === prevName)) {
               updated.personInCharge = newName;
@@ -3950,7 +5184,7 @@
             if (Array.isArray(state.reportsByUser[owner])) {
               state.reportsByUser[owner] = state.reportsByUser[owner].map((rep) => {
                 if (rep.verifiedBy) {
-                  return { ...rep, verifiedBy: newName };
+                  return { ...rep, verifiedBy: newName, verifiedByNik: newNik };
                 }
                 return rep;
               });
@@ -3959,6 +5193,7 @@
         }
         saveReportsByUser(state.reportsByUser);
         showToast(L("Profil Pengguna berhasil diperbarui dan disinkronkan ke seluruh output laporan.", "User Profile updated and synchronized across all report outputs."), "success");
+        if (WEB_APP_URL) syncToGoogleSheets({ silent: true });
         render();
         return;
       }
@@ -3980,6 +5215,7 @@
         state.currentUser = result.updatedUser;
         saveAccounts(state.accounts);
         showToast(L("Kata sandi berhasil diperbarui dan tersinkronisasi.", "Password updated and synchronized."), "success");
+        if (WEB_APP_URL) syncToGoogleSheets({ silent: true });
         render();
         return;
       }
@@ -3989,13 +5225,14 @@
         const fullName = document.getElementById("new-user-fullname")?.value || "";
         const username = document.getElementById("new-user-username")?.value || "";
         const password = document.getElementById("new-user-password")?.value || "";
+        const nik = document.getElementById("new-user-nik")?.value || "";
         const position = document.getElementById("new-user-position")?.value || STAFF_POSITIONS[0];
         const branchInputs = Array.from(document.querySelectorAll("[data-new-user-branch]"));
         const selectedBranches = branchInputs.filter((inp) => inp.checked).map((inp) => inp.getAttribute("data-new-user-branch"));
 
-        state.newUserDraft = { fullName, username, password, position, branches: selectedBranches };
+        state.newUserDraft = { fullName, username, password, nik, position, branches: selectedBranches };
         state.accounts = loadAccounts();
-        const res = createUserAccount(state.accounts, state.newUserDraft, state.lang);
+        const res = createUserAccount(state.accounts, { ...state.newUserDraft, strictNik: true }, state.lang);
         if (!res.ok) {
           state.userManageError = res.error;
           showToast(res.error, "error");
@@ -4009,6 +5246,7 @@
           fullName: "",
           username: "",
           password: "",
+          nik: "",
           position: STAFF_POSITIONS[0],
           branches: getDefaultBranchesForPosition(STAFF_POSITIONS[0]),
         };
@@ -4019,6 +5257,7 @@
           ),
           "success"
         );
+        if (WEB_APP_URL) syncToGoogleSheets({ silent: true });
         render();
       }
     });
@@ -4064,15 +5303,42 @@
       }
 
       // Logout (desktop or mobile)
-      if (target.id === "btn-logout" || target.id === "btn-logout-mobile") {
+      if (target.closest("#btn-logout") || target.closest("#btn-logout-mobile")) {
         state.currentUser = null;
         state.draft = null;
         state.viewMode = "list";
         state.passwordError = "";
         state.userManageError = "";
         state.managerVerifyModal = null;
+        state.parafModalOpen = false;
         saveSession(null);
         render();
+        return;
+      }
+
+      // Paraf Default Modal (top-right quick access)
+      if (target.closest("#btn-open-paraf-modal") && state.currentUser) {
+        state.parafModalOpen = true;
+        render();
+        return;
+      }
+      if (target.closest("#btn-close-paraf-modal")) {
+        state.parafModalOpen = false;
+        render();
+        return;
+      }
+      if (target.closest("#btn-goto-profile-from-modal") && state.currentUser) {
+        state.parafModalOpen = false;
+        state.activeNav = "profile";
+        state.viewMode = "list";
+        state.draft = null;
+        render();
+        return;
+      }
+
+      // Monthly Matrix CSV Export
+      if (target.closest("#btn-export-matrix-csv")) {
+        exportMonthlyMatrixCsv();
         return;
       }
 
@@ -4097,7 +5363,7 @@
       }
 
       // Top Bar Quick Create
-      if (target.id === "btn-top-new-er") {
+      if (target.closest("#btn-top-new-er")) {
         state.activeNav = "er";
         state.draft = createEmptyErrorReport();
         state.viewMode = "editor";
@@ -4105,7 +5371,7 @@
         render();
         return;
       }
-      if (target.id === "btn-top-new-ba") {
+      if (target.closest("#btn-top-new-ba")) {
         state.activeNav = "ba";
         state.draft = createEmptyBeritaAcara();
         state.viewMode = "editor";
@@ -4140,6 +5406,29 @@
         return;
       }
 
+      // Manager Unlock Approved/Done Document back to Revision
+      const mgrUnlockBtn = target.closest("[data-mgr-unlock]");
+      if (mgrUnlockBtn && isManagerRole(state.currentUser)) {
+        handleManagerUnlockAction(
+          mgrUnlockBtn.getAttribute("data-mgr-unlock"),
+          mgrUnlockBtn.getAttribute("data-owner")
+        );
+        return;
+      }
+      if (target.closest("#btn-editor-unlock") && isManagerRole(state.currentUser) && state.draft) {
+        handleManagerUnlockAction(state.draft.id, state.draft.createdBy);
+        return;
+      }
+      if (target.closest("#btn-modal-mgr-unlock") && isManagerRole(state.currentUser) && state.managerVerifyModal) {
+        const customNote = document.getElementById("modal-mgr-notes")?.value || "";
+        handleManagerUnlockAction(
+          state.managerVerifyModal.id,
+          state.managerVerifyModal.createdBy,
+          customNote
+        );
+        return;
+      }
+
       // Manager Verify Modal Open
       const verifyBtn = target.closest("[data-mgr-verify]");
       if (verifyBtn) {
@@ -4154,13 +5443,13 @@
         return;
       }
 
-      if (target.id === "btn-close-mgr-modal" || target.id === "btn-cancel-mgr-modal") {
+      if (target.closest("#btn-close-mgr-modal") || target.closest("#btn-cancel-mgr-modal")) {
         state.managerVerifyModal = null;
         render();
         return;
       }
 
-      if (target.id === "btn-submit-mgr-verify" && state.managerVerifyModal) {
+      if (target.closest("#btn-submit-mgr-verify") && state.managerVerifyModal) {
         const m = state.managerVerifyModal;
         const newStatus = document.getElementById("modal-mgr-status").value;
         const newNotes = document.getElementById("modal-mgr-notes").value;
@@ -4171,8 +5460,13 @@
           list[idx].status = newStatus;
           list[idx].managerNotes = newNotes;
           list[idx].verifiedBy = state.currentUser.fullName;
+          list[idx].verifiedByUsername = state.currentUser.username;
+          list[idx].verifiedByNik = state.currentUser.nik || "";
           list[idx].verifiedAt = new Date().toISOString();
           list[idx].updatedAt = new Date().toISOString();
+          if (list[idx].kind === "BA") {
+            state.matrixBulanan = null;
+          }
           saveReportsByUser(state.reportsByUser);
           if (state.draft && state.draft.id === m.id) {
             state.draft = JSON.parse(JSON.stringify(list[idx]));
@@ -4184,6 +5478,9 @@
             ),
             "success"
           );
+          if (WEB_APP_URL) {
+            syncToGoogleSheets({ silent: true });
+          }
         }
         state.managerVerifyModal = null;
         render();
@@ -4191,7 +5488,7 @@
       }
 
       // Editor Controls
-      if (target.id === "btn-editor-back") {
+      if (target.closest("#btn-editor-back")) {
         state.viewMode = "list";
         state.draft = null;
         render();
@@ -4205,12 +5502,12 @@
         return;
       }
 
-      if (target.id === "btn-save-draft") {
+      if (target.closest("#btn-save-draft")) {
         saveDraftReport();
         return;
       }
 
-      if (target.id === "btn-print-a4") {
+      if (target.closest("#btn-print-a4")) {
         if (state.draft) syncPrintPageSize(state.draft.kind);
         refreshPrintStageIfVisible();
         window.print();
@@ -4232,13 +5529,18 @@
       }
 
       // Sync Google Sheets
-      if (target.id === "btn-sync-sheets") {
+      if (target.closest("#btn-sync-sheets")) {
         syncToGoogleSheets();
         return;
       }
 
+      // Lock Guard for Staff on ER/BA row mutations
+      if (!isManagerRole(state.currentUser) && state.draft && isReportLocked(state.draft)) {
+        return;
+      }
+
       // ERROR REPORT Dynamic Row/Entry Buttons
-      if (target.id === "btn-er-add-row" && state.draft) {
+      if (target.closest("#btn-er-add-row") && state.draft) {
         state.draft.rows.push({
           id: "row-" + Date.now(),
           date: state.draft.dateReport || todayISO(),
@@ -4285,20 +5587,21 @@
           id: "acc-" + Date.now(),
           codeName: "",
           category: "Neraca",
-          amount: 0,
+          amount: "",
           finding: "",
           conformity: "Sesuai",
         });
+        const newIdx = state.draft.accounts.length - 1;
         render();
+        const nextInp = document.querySelector(`[data-ba-acc-field="codeName"][data-idx="${newIdx}"]`);
+        if (nextInp && typeof nextInp.focus === "function") nextInp.focus();
         return;
       }
       const baDelAcc = target.closest("[data-ba-del-acc]");
       if (baDelAcc && state.draft) {
         const idx = parseInt(baDelAcc.getAttribute("data-ba-del-acc"), 10);
-        if (state.draft.accounts.length > 1) {
-          state.draft.accounts.splice(idx, 1);
-          render();
-        }
+        state.draft.accounts.splice(idx, 1);
+        render();
         return;
       }
 
@@ -4393,6 +5696,19 @@
         return;
       }
 
+      if (el.id === "er-month-picker") {
+        const nextMonth = /^\d{4}-\d{2}$/.test(el.value) ? el.value : currentMonthISO();
+        state.filterMonthER = nextMonth;
+        const countEl = document.getElementById("er-month-count");
+        if (countEl && state.currentUser) {
+          const visibleEr = getVisibleReportsForUser(state.reportsByUser, state.currentUser).filter((r) => r.kind === "ER");
+          const stat = countErrorReportsByMonth(visibleEr, nextMonth, state.lang);
+          countEl.textContent = `${stat.count} ${L("Laporan", "Reports")}`;
+          countEl.title = stat.monthLabel;
+        }
+        return;
+      }
+
       if (el.id === "new-user-fullname") {
         state.newUserDraft.fullName = el.value;
         return;
@@ -4405,8 +5721,13 @@
         state.newUserDraft.password = el.value;
         return;
       }
+      if (el.id === "new-user-nik") {
+        state.newUserDraft.nik = el.value;
+        return;
+      }
 
       if (!state.draft) return;
+      if (!isManagerRole(state.currentUser) && isReportLocked(state.draft)) return;
 
       const erField = el.getAttribute("data-er-field");
       if (erField) {
@@ -4433,6 +5754,7 @@
         const rIdx = parseInt(el.getAttribute("data-row-idx"), 10);
         const eIdx = parseInt(el.getAttribute("data-entry-idx"), 10);
         state.draft.rows[rIdx][side][eIdx][erEntryField] = erEntryField === "amount" ? parseCurrencyInput(el.value) : el.value;
+        refreshErBalanceIndicators(state.draft);
         refreshPrintStageIfVisible();
         return;
       }
@@ -4447,7 +5769,9 @@
       const baAccField = el.getAttribute("data-ba-acc-field");
       if (baAccField) {
         const idx = parseInt(el.getAttribute("data-idx"), 10);
-        state.draft.accounts[idx][baAccField] = baAccField === "amount" ? parseCurrencyInput(el.value) : el.value;
+        state.draft.accounts[idx][baAccField] = baAccField === "amount"
+          ? (String(el.value || "").trim() === "" ? "" : parseCurrencyInput(el.value))
+          : el.value;
         refreshPrintStageIfVisible();
         return;
       }
@@ -4494,9 +5818,68 @@
       }
     });
 
+    // Delegated Keydown (Press Enter in BA Section 2/4/5 table inputs adds a new row cleanly; Point 3 left untouched)
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" || !state.draft || state.draft.kind !== "BA") return;
+      if (!isManagerRole(state.currentUser) && isReportLocked(state.draft)) return;
+      const el = e.target;
+      if (!el || el.tagName !== "INPUT") return;
+
+      if (el.hasAttribute("data-ba-acc-field")) {
+        e.preventDefault();
+        state.draft.accounts.push({
+          id: "acc-" + Date.now(),
+          codeName: "",
+          category: "Neraca",
+          amount: "",
+          finding: "",
+          conformity: "Sesuai",
+        });
+        const newIdx = state.draft.accounts.length - 1;
+        render();
+        const nextInp = document.querySelector(`[data-ba-acc-field="codeName"][data-idx="${newIdx}"]`);
+        if (nextInp && typeof nextInp.focus === "function") nextInp.focus();
+        return;
+      }
+
+      if (el.hasAttribute("data-ba-exc-field")) {
+        e.preventDefault();
+        state.draft.exceptions.push({
+          id: "exc-" + Date.now(),
+          item: "",
+          reason: "",
+          pic: state.currentUser ? state.currentUser.fullName : "",
+        });
+        const newIdx = state.draft.exceptions.length - 1;
+        render();
+        const nextInp = document.querySelector(`[data-ba-exc-field="item"][data-idx="${newIdx}"]`);
+        if (nextInp && typeof nextInp.focus === "function") nextInp.focus();
+        return;
+      }
+
+      if (el.hasAttribute("data-ba-doc-field")) {
+        e.preventDefault();
+        state.draft.archivedDocs.push({
+          id: "doc-" + Date.now(),
+          name: "",
+          docNo: "",
+          location: "",
+          status: "Fisik & Digital",
+        });
+        const newIdx = state.draft.archivedDocs.length - 1;
+        render();
+        const nextInp = document.querySelector(`[data-ba-doc-field="name"][data-idx="${newIdx}"]`);
+        if (nextInp && typeof nextInp.focus === "function") nextInp.focus();
+      }
+    });
+
     document.addEventListener("focusout", function (e) {
       const el = e.target;
       if (el && el.hasAttribute && el.hasAttribute("data-currency-input")) {
+        if (String(el.value || "").trim() === "" && el.hasAttribute("data-ba-acc-field")) {
+          el.value = "";
+          return;
+        }
         const num = parseCurrencyInput(el.value);
         el.value = formatThousandsID(num);
       }
@@ -4511,10 +5894,34 @@
         return;
       }
 
+      if (el.id === "profile-position") {
+        const nikEl = document.getElementById("profile-nik");
+        const nikBadge = document.getElementById("profile-nik-badge");
+        const required = !isInternPosition(el.value);
+        if (nikEl) {
+          nikEl.required = required;
+          nikEl.placeholder = required
+            ? L("Contoh: 010101", "Example: 010101")
+            : L("Opsional untuk Magang (Contoh: 010101)", "Optional for Interns (Example: 010101)");
+        }
+        if (nikBadge) {
+          nikBadge.textContent = required ? "" : `(${L("Tidak wajib untuk Magang", "Optional for Interns")})`;
+        }
+        return;
+      }
+
       if (el.id === "mgr-filter-kind") { state.filterKind = el.value; render(); return; }
       if (el.id === "mgr-filter-status") { state.filterStatus = el.value; render(); return; }
       if (el.id === "mgr-filter-staff") { state.filterStaff = el.value; render(); return; }
       if (el.id === "list-filter-date-ba") { state.filterDateBA = el.value; render(); return; }
+      if (el.id === "er-month-picker") {
+        state.filterMonthER = /^\d{4}-\d{2}$/.test(el.value) ? el.value : currentMonthISO();
+        render();
+        return;
+      }
+      if (el.id === "matrix-filter-branch") { state.matrixBranch = el.value; render(); return; }
+      if (el.id === "matrix-filter-category") { state.matrixCategory = el.value; render(); return; }
+      if (el.id === "matrix-filter-year") { state.matrixYear = el.value; render(); return; }
 
       if (el.id === "new-user-position") {
         state.newUserDraft.position = el.value;
@@ -4533,6 +5940,7 @@
       }
 
       if (!state.draft) return;
+      if (!isManagerRole(state.currentUser) && isReportLocked(state.draft)) return;
 
       if (el.hasAttribute("data-er-datasource")) {
         const val = el.getAttribute("data-er-datasource");
@@ -4570,6 +5978,8 @@
         state.draft.status = el.value;
         if (normalizeStatus(el.value, "ER") === "Selesai" && isManagerRole(state.currentUser)) {
           state.draft.verifiedBy = state.currentUser.fullName;
+          state.draft.verifiedByUsername = state.currentUser.username;
+          state.draft.verifiedByNik = state.currentUser.nik || "";
           state.draft.verifiedAt = new Date().toISOString();
         }
         render();
@@ -4597,6 +6007,7 @@
         const rIdx = parseInt(el.getAttribute("data-row-idx"), 10);
         const eIdx = parseInt(el.getAttribute("data-entry-idx"), 10);
         state.draft.rows[rIdx][side][eIdx][erEntryField] = el.value;
+        refreshErBalanceIndicators(state.draft);
         refreshPrintStageIfVisible();
         return;
       }
@@ -4622,6 +6033,8 @@
         }
         if (baField === "status" && normalizeStatus(el.value, "BA") === "Disetujui" && isManagerRole(state.currentUser)) {
           state.draft.verifiedBy = state.currentUser.fullName;
+          state.draft.verifiedByUsername = state.currentUser.username;
+          state.draft.verifiedByNik = state.currentUser.nik || "";
           state.draft.verifiedAt = new Date().toISOString();
         }
         render();
@@ -4688,10 +6101,12 @@
       ER_STATUS_VALUES,
       BA_STATUS_VALUES,
       DEFAULT_ACCOUNTS,
+      DEFAULT_BA_ACCOUNTS,
       ALL_BRANCHES,
       BRANCH_LOCATIONS,
       BRANCH_CODES,
       isManagerRole,
+      isInternPosition,
       normalizeRole,
       normalizeStatus,
       normalizeErType,
@@ -4708,6 +6123,7 @@
       tConformity,
       tArchiveStatus,
       tJournalPos,
+      tAccountName,
       numberToIndonesianWords,
       formatIndonesianDateDetails,
       formatDateByLang,
@@ -4729,14 +6145,34 @@
       computeManagerSummary,
       stripCabangFromLocation,
       deriveERLocationState,
+      createEmptyBeritaAcara,
       buildBAOpeningSentence,
       buildBAClosingSentence,
       getPrintPageConfig,
       syncPrintPageSize,
+      isReportLocked,
+      unlockReportToRevision,
+      getStaffRevisionCounts,
+      extractErrorReportMonth,
+      countErrorReportsByMonth,
+      validateErrorReportBalance,
+      computeMonthlyAccountMatrix,
+      csvEscapeCell,
+      matrixRowsToCSV,
+      buildUpsertSyncPayload,
+      safeParseRemoteJsonArray,
+      normalizeRemoteReportItem,
+      mergePulledData,
+      pullFromGoogleSheets,
+      syncToGoogleSheets,
+      state,
     };
 
-    // Initial Render
+    // Initial Render & Auto-Pull on Hydrated Session
     render();
+    if (state.currentUser && WEB_APP_URL) {
+      pullFromGoogleSheets({ silent: true });
+    }
   </script>
 </body>
 </html>
