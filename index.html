@@ -910,6 +910,52 @@
       return { ok: true, accounts: updatedAccounts, updatedUser };
     }
 
+    function updateUserProfileInfo(accounts, currentUser, payload, lang = "id") {
+      const isEn = lang === "en";
+      if (!currentUser || !currentUser.username) {
+        return { ok: false, error: isEn ? "Active user session not found." : "Sesi pengguna aktif tidak ditemukan." };
+      }
+      const list = Array.isArray(accounts) ? accounts : [];
+      const isManager = isManagerRole(currentUser);
+      const nextFullName = String(payload?.fullName || "").trim();
+      const requestedPosition = String(payload?.position || "").trim();
+      const effectivePosition = isManager
+        ? (requestedPosition || currentUser.position)
+        : currentUser.position;
+      const nextNik = String(payload?.nik || "").trim();
+
+      if (!nextFullName) {
+        return { ok: false, error: isEn ? "Staff Name cannot be empty." : "Nama Staf tidak boleh kosong." };
+      }
+      if (!isInternPosition(effectivePosition) && !nextNik) {
+        return { ok: false, error: isEn ? "Employee ID (NIK) is required for non-intern positions." : "NIK wajib diisi untuk posisi non-magang." };
+      }
+
+      const updatedAccounts = list.map((acc) => {
+        if (acc.username === currentUser.username) {
+          return {
+            ...acc,
+            fullName: nextFullName,
+            position: effectivePosition,
+            nik: nextNik,
+          };
+        }
+        return acc;
+      });
+      const updatedUser = updatedAccounts.find((a) => a.username === currentUser.username) || {
+        ...currentUser,
+        fullName: nextFullName,
+        position: effectivePosition,
+        nik: nextNik,
+      };
+      return {
+        ok: true,
+        accounts: updatedAccounts,
+        updatedUser,
+        positionLocked: !isManager,
+      };
+    }
+
     function getDefaultBranchesForPosition(position) {
       const pos = String(position || "").trim();
       if (pos === "Manajer Keuangan") return [...ALL_BRANCHES];
@@ -2148,6 +2194,7 @@
       matrixBulanan: null,
       submitConfirmModal: null,
       isLoginChecking: false,
+      showLoginPassword: false,
       loginSyncPromise: null,
       isSyncing: false,
       lastSyncedAt: "",
@@ -2770,44 +2817,58 @@
     // VIEW: LOGIN SCREEN
     // =========================================================================
 
+    function renderLoginPasswordEyeSvg(visible) {
+      if (visible) {
+        return `<svg width="18" height="18" class="w-[18px] h-[18px] pointer-events-none shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="m1 1 22 22"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/></svg>`;
+      }
+      return `<svg width="18" height="18" class="w-[18px] h-[18px] pointer-events-none shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`;
+    }
+
     function renderLoginScreen() {
+      const showPwd = Boolean(state.showLoginPassword);
       return `
-        <main class="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-[#F8FAFC] dark:bg-slate-950">
-          <div id="login-card" class="w-full max-w-lg bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl overflow-hidden shadow-xl shadow-slate-900/5 dark:shadow-black/30">
-            <!-- Corporate Navy Header -->
-            <div class="bg-[#1E3A8A] dark:bg-slate-950 text-white p-6 sm:p-7 border-b border-[#172554] dark:border-slate-800">
-              <div class="flex items-center justify-between gap-3 mb-4">
-                <div class="flex items-center gap-3 min-w-0">
-                  <div class="inline-flex items-center bg-white px-3 py-1.5 rounded-xl shadow-sm shrink-0">
-                    <img id="login-logo-img" src="${LOGO_URL}" alt="Logo Language Center" class="h-8 w-auto object-contain" />
+        <main class="min-h-screen flex items-center justify-center p-4 sm:p-6 lg:p-8 bg-[#F8FAFC] dark:bg-slate-950">
+          <div id="login-card" class="w-full max-w-lg md:max-w-5xl grid grid-cols-1 md:grid-cols-12 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl overflow-hidden shadow-xl shadow-slate-900/5 dark:shadow-black/30">
+            <!-- Corporate Navy Brand & Info Panel (Top on Mobile Portrait, Left on PC/Tablet Landscape) -->
+            <div id="login-brand-panel" class="md:col-span-7 bg-[#1E3A8A] dark:bg-slate-950 text-white p-6 sm:p-8 lg:p-10 border-b md:border-b-0 md:border-r border-[#172554] dark:border-slate-800 flex flex-col justify-between gap-6">
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-6">
+                  <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                    <div class="inline-flex items-center bg-white px-2.5 sm:px-3 py-1.5 rounded-xl shadow-sm shrink-0">
+                      <img id="login-logo-img" src="${LOGO_URL}" alt="Logo Language Center" class="h-7 sm:h-9 w-auto object-contain" />
+                    </div>
+                    <span id="login-brand-name" class="font-display text-lg sm:text-2xl font-bold tracking-tight text-white whitespace-nowrap">SIM-BAER</span>
                   </div>
-                  <span id="login-brand-name" class="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">SIM-BAER</span>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    ${renderThemeToggleButton("!px-2.5 !py-1.5 !text-xs", true)}
+                    ${renderLangToggleButton("!px-2 !py-1.5", true)}
+                  </div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  ${renderThemeToggleButton("!px-2.5 !py-1.5 !text-xs", true)}
-                  ${renderLangToggleButton("!px-2 !py-1.5", true)}
-                </div>
+
+                <p class="text-[11px] font-semibold tracking-[0.12em] uppercase text-blue-200 mb-1.5">
+                  PT KAMPUNG INGGRIS LANGUAGE CENTER
+                </p>
+                <h1 class="font-display text-lg sm:text-xl lg:text-2xl font-bold leading-snug tracking-tight text-white mb-3">
+                  ${L("Sistem Informasi Berita Acara & Laporan Kesalahan", "Accountability Report & Error Report Information System")}
+                </h1>
+                <p id="login-portal-desc" class="text-xs sm:text-[13px] text-blue-100/90 leading-relaxed text-justify">
+                  ${L(
+                    "Portal terpadu Divisi Akuntansi, Keuangan, dan Pajak untuk penyusunan Berita Acara Hasil Kerja, rekonsiliasi akun Neraca & Laba/Rugi, serta pengendalian Laporan Kesalahan koreksi transaksi di seluruh unit Pusat dan Cabang. Dilengkapi sistem otorisasi berjenjang, catatan verifikasi manajemen, paraf digital, serta sinkronisasi arsip bulanan secara waktu nyata.",
+                    "Integrated portal of the Accounting, Finance, and Tax Division for preparing Accountability Reports of Work Results, Balance Sheet & Profit/Loss account reconciliation, and controlling transaction Error Reports across Head Office and Branch units. Equipped with tiered authorization, management verification notes, digital signatures, and real-time monthly archive synchronization."
+                  )}
+                </p>
               </div>
 
-              <p class="text-[11px] font-semibold tracking-[0.12em] uppercase text-blue-200 mb-1">
-                PT KAMPUNG INGGRIS LANGUAGE CENTER
-              </p>
-              <h1 class="font-display text-lg sm:text-xl font-bold leading-snug tracking-tight text-white mb-2">
-                ${L("Sistem Informasi Berita Acara & Laporan Kesalahan", "Accountability Report & Error Report Information System")}
-              </h1>
-              <p id="login-portal-desc" class="text-xs text-blue-100/90 leading-relaxed text-justify">
-                ${L(
-                  "Portal terpadu Divisi Akuntansi, Keuangan, dan Pajak untuk penyusunan Berita Acara Hasil Kerja, rekonsiliasi akun Neraca & Laba/Rugi, serta pengendalian Laporan Kesalahan koreksi transaksi di seluruh unit Pusat dan Cabang. Dilengkapi sistem otorisasi berjenjang, catatan verifikasi manajemen, paraf digital, serta sinkronisasi arsip bulanan secara waktu nyata.",
-                  "Integrated portal of the Accounting, Finance, and Tax Division for preparing Accountability Reports of Work Results, Balance Sheet & Profit/Loss account reconciliation, and controlling transaction Error Reports across Head Office and Branch units. Equipped with tiered authorization, management verification notes, digital signatures, and real-time monthly archive synchronization."
-                )}
-              </p>
+              <div class="hidden md:flex items-center pt-4 border-t border-white/15 text-[11px] text-blue-200/90">
+                <span>${L("Divisi Akuntansi, Keuangan &amp; Pajak", "Accounting, Finance &amp; Tax Division")}</span>
+              </div>
             </div>
 
-            <!-- Centered Login Form -->
-            <div class="p-6 sm:p-7">
+            <!-- Login Form Panel (Bottom on Mobile Portrait, Right on PC/Tablet Landscape) -->
+            <div id="login-form-panel" class="md:col-span-5 p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
               <div class="mb-5">
-                <h2 class="font-display text-lg font-bold text-slate-900 dark:text-white">${L("Masuk ke Akun Anda", "Sign In to Your Account")}</h2>
-                <p id="login-form-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">${L("Masukkan nama pengguna dan kata sandi.", "Enter your username and password.")}</p>
+                <h2 class="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">${L("Masuk ke Akun Anda", "Sign In to Your Account")}</h2>
+                <p id="login-form-subtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-1">${L("Masukkan nama pengguna dan kata sandi.", "Enter your username and password.")}</p>
               </div>
 
               ${state.loginError ? `
@@ -2826,9 +2887,18 @@
 
                 <div>
                   <label for="login-password" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">${L("Kata Sandi", "Password")}</label>
-                  <input id="login-password" name="password" type="password" required autocomplete="current-password"
-                    placeholder="${L("Masukkan kata sandi akun", "Enter account password")}"
-                    class="w-full px-3.5 py-2.5 text-sm bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]" />
+                  <div class="relative">
+                    <input id="login-password" name="password" type="${showPwd ? "text" : "password"}" required autocomplete="current-password"
+                      placeholder="${L("Masukkan kata sandi akun", "Enter account password")}"
+                      class="w-full pl-3.5 pr-11 py-2.5 text-sm bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]" />
+                    <button type="button" id="btn-toggle-login-password"
+                      aria-label="${showPwd ? L("Sembunyikan kata sandi", "Hide password") : L("Tampilkan kata sandi", "Show password")}"
+                      aria-pressed="${showPwd ? "true" : "false"}"
+                      title="${showPwd ? L("Sembunyikan kata sandi", "Hide password") : L("Lihat kata sandi", "Show password")}"
+                      class="absolute inset-y-0 right-0 flex items-center justify-center px-3 text-slate-400 hover:text-[#1E3A8A] dark:hover:text-blue-300 transition-colors focus:outline-none focus:text-[#1E3A8A]">
+                      ${renderLoginPasswordEyeSvg(showPwd)}
+                    </button>
+                  </div>
                 </div>
 
                 <button type="submit" id="login-submit-btn" ${state.isLoginChecking ? "disabled" : ""}
@@ -4727,9 +4797,17 @@
                 </div>
 
                 <div>
-                  <label for="profile-position" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">${L("Posisi", "Position")}</label>
-                  <select id="profile-position"
-                    class="w-full px-3.5 py-2 text-sm bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <label for="profile-position" class="flex items-center justify-between gap-2 text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                    <span>${L("Posisi", "Position")}</span>
+                    ${!isManager ? `
+                      <span id="profile-position-lock-badge" class="inline-flex items-center gap-1 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                        <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <span>${L("Terkunci", "Locked")}</span>
+                      </span>
+                    ` : ""}
+                  </label>
+                  <select id="profile-position" ${!isManager ? `disabled aria-disabled="true" title="${L("Posisi dikunci dan hanya dapat diubah oleh Manajer Keuangan.", "Position is locked and can only be changed by the Finance Manager.")}"` : ""}
+                    class="w-full px-3.5 py-2 text-sm border border-[#E2E8F0] dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-500 ${!isManager ? "bg-slate-100 dark:bg-slate-900 text-slate-600 dark:text-slate-400 cursor-not-allowed opacity-85" : "bg-white dark:bg-slate-950/70 text-slate-900 dark:text-slate-100"}">
                     ${positionOptions.map((pos) => `
                       <option value="${escapeHtml(pos)}" ${u.position === pos ? "selected" : ""}>${escapeHtml(tPosition(pos, state.lang))}</option>
                     `).join("")}
@@ -5466,6 +5544,7 @@
           return;
         }
         state.loginError = "";
+        state.showLoginPassword = false;
         state.currentUser = found;
         state.reportsByUser = loadReportsByUser();
         state.parafs = loadParafs();
@@ -5484,28 +5563,27 @@
 
       if (e.target && e.target.id === "profile-form" && state.currentUser) {
         e.preventDefault();
-        const newName = (document.getElementById("profile-fullname").value || "").trim();
-        const newPos = document.getElementById("profile-position").value;
+        const newName = (document.getElementById("profile-fullname")?.value || "").trim();
+        const requestedPos = document.getElementById("profile-position")?.value || state.currentUser.position;
         const newNik = (document.getElementById("profile-nik")?.value || "").trim();
-        if (!newName) {
-          showToast(L("Nama Staf tidak boleh kosong.", "Staff Name cannot be empty."), "error");
+        const res = updateUserProfileInfo(
+          state.accounts,
+          state.currentUser,
+          { fullName: newName, position: requestedPos, nik: newNik },
+          state.lang
+        );
+        if (!res.ok) {
+          showToast(res.error, "error");
           return;
         }
-        if (!isInternPosition(newPos) && !newNik) {
-          showToast(L("NIK wajib diisi untuk posisi non-magang.", "Employee ID (NIK) is required for non-intern positions."), "error");
-          return;
-        }
+
         const uname = state.currentUser.username;
         const prevName = state.currentUser.fullName;
+        const nextUser = res.updatedUser;
 
-        state.accounts = state.accounts.map((acc) => {
-          if (acc.username === uname) {
-            return { ...acc, fullName: newName, position: newPos, nik: newNik };
-          }
-          return acc;
-        });
+        state.accounts = res.accounts;
         saveAccounts(state.accounts);
-        state.currentUser = state.accounts.find((a) => a.username === uname);
+        state.currentUser = nextUser;
 
         // Sync updated name, position & NIK into reports created/verified by this user
         const userReps = state.reportsByUser[uname];
@@ -5513,12 +5591,12 @@
           state.reportsByUser[uname] = userReps.map((rep) => {
             const updated = {
               ...rep,
-              createdByName: newName,
-              createdByPosition: newPos,
-              createdByNik: newNik,
+              createdByName: nextUser.fullName,
+              createdByPosition: nextUser.position,
+              createdByNik: nextUser.nik,
             };
             if (rep.kind === "ER" && (!rep.personInCharge || rep.personInCharge === prevName)) {
-              updated.personInCharge = newName;
+              updated.personInCharge = nextUser.fullName;
             }
             return updated;
           });
@@ -5528,7 +5606,7 @@
             if (Array.isArray(state.reportsByUser[owner])) {
               state.reportsByUser[owner] = state.reportsByUser[owner].map((rep) => {
                 if (rep.verifiedBy) {
-                  return { ...rep, verifiedBy: newName, verifiedByNik: newNik };
+                  return { ...rep, verifiedBy: nextUser.fullName, verifiedByNik: nextUser.nik };
                 }
                 return rep;
               });
@@ -5648,6 +5726,22 @@
         return;
       }
 
+      // Toggle Show/Hide Login Password
+      const togglePwdBtn = target.closest("#btn-toggle-login-password");
+      if (togglePwdBtn) {
+        state.showLoginPassword = !state.showLoginPassword;
+        const pwdEl = document.getElementById("login-password");
+        if (pwdEl) {
+          pwdEl.type = state.showLoginPassword ? "text" : "password";
+          pwdEl.focus({ preventScroll: true });
+        }
+        togglePwdBtn.setAttribute("aria-pressed", state.showLoginPassword ? "true" : "false");
+        togglePwdBtn.setAttribute("aria-label", state.showLoginPassword ? L("Sembunyikan kata sandi", "Hide password") : L("Tampilkan kata sandi", "Show password"));
+        togglePwdBtn.setAttribute("title", state.showLoginPassword ? L("Sembunyikan kata sandi", "Hide password") : L("Lihat kata sandi", "Show password"));
+        togglePwdBtn.innerHTML = renderLoginPasswordEyeSvg(state.showLoginPassword);
+        return;
+      }
+
       // Logout (desktop or mobile)
       if (target.closest("#btn-logout") || target.closest("#btn-logout-mobile")) {
         state.currentUser = null;
@@ -5656,6 +5750,7 @@
         state.passwordError = "";
         state.userManageError = "";
         state.managerVerifyModal = null;
+        state.showLoginPassword = false;
         saveSession(null);
         render();
         return;
@@ -6566,6 +6661,7 @@
       getAllowedBranchesForUser,
       resolveUserProfileByUsername,
       changeAccountPassword,
+      updateUserProfileInfo,
       getDefaultBranchesForPosition,
       createUserAccount,
       deleteUserAccount,
