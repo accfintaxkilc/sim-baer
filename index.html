@@ -400,6 +400,7 @@
       SESSION: "simbaer_session_v1",
       THEME: "simbaer_theme_v1",
       LANG: "simbaer_lang_v1",
+      NOTIF_READ: "simbaer_notif_read_v1",
     };
 
     const STAFF_POSITIONS = [
@@ -2321,6 +2322,22 @@
       }
     }
 
+    function loadNotificationReadMap() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.NOTIF_READ);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveNotificationReadMap(map) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.NOTIF_READ, JSON.stringify(map && typeof map === "object" ? map : {}));
+      } catch (e) {}
+    }
+
     function loadTheme() {
       try {
         const saved = localStorage.getItem(STORAGE_KEYS.THEME);
@@ -2392,6 +2409,8 @@
       matrixBulanan: null,
       submitConfirmModal: null,
       lastSubmittedWhatsApp: null,
+      showNotificationPanel: false,
+      notificationReadMap: loadNotificationReadMap(),
       _animateView: true,
       isLoginChecking: false,
       showLoginPassword: false,
@@ -2490,6 +2509,9 @@
         }
         state.isSyncing = false;
         const revCounts = getStaffRevisionCounts(state.reportsByUser, state.currentUser);
+        const notifSummary = state.currentUser
+          ? computeUserNotifications(state.reportsByUser, state.currentUser, state.notificationReadMap, state.lang)
+          : { unreadCount: 0, totalCount: 0, items: [] };
         if (!silent) {
           showToast(L("Data terbaru berhasil ditarik dari Google Sheets.", "Latest data pulled from Google Sheets."), "success");
         } else if (revCounts.total > 0) {
@@ -2499,6 +2521,14 @@
               `You have ${revCounts.total} document(s) with Manager revision notes.`
             ),
             "warning"
+          );
+        } else if (notifSummary.unreadCount > 0 && state.currentUser && !isManagerRole(state.currentUser)) {
+          showToast(
+            L(
+              `Terdapat ${notifSummary.unreadCount} notifikasi persetujuan/catatan dari Manajer.`,
+              `You have ${notifSummary.unreadCount} Manager approval/note notification(s).`
+            ),
+            "info"
           );
         }
         render();
@@ -2789,20 +2819,23 @@
       return { ok: true, reportsByUser: nextStore, submittedReport, owner };
     }
 
-    function getWhatsAppTimeGreeting(lang = "id", nowOverride = null) {
-      const d = (nowOverride && typeof nowOverride.getHours === "function") ? nowOverride : new Date();
-      const hour = d.getHours();
-      const isEn = lang === "en";
-      if (hour >= 4 && hour < 11) {
-        return isEn ? "Good morning, Finance Manager." : "Selamat pagi, Bapak/Ibu Manajer.";
+    function getWhatsAppApprovalGreeting(reportOrKind, lang = "id") {
+      const kind = typeof reportOrKind === "string"
+        ? String(reportOrKind).trim().toUpperCase()
+        : String((reportOrKind && reportOrKind.kind) || "ER").trim().toUpperCase();
+      const isBa = kind === "BA";
+      if (lang === "en") {
+        return isBa
+          ? "Please approve this Accountability Report"
+          : "Please approve this Error Report";
       }
-      if (hour >= 11 && hour < 15) {
-        return isEn ? "Good afternoon, Finance Manager." : "Selamat siang, Bapak/Ibu Manajer.";
-      }
-      if (hour >= 15 && hour < 18) {
-        return isEn ? "Good afternoon, Finance Manager." : "Selamat sore, Bapak/Ibu Manajer.";
-      }
-      return isEn ? "Good evening, Finance Manager." : "Selamat malam, Bapak/Ibu Manajer.";
+      return isBa
+        ? "Mohon persetujuannya untuk Berita Acara"
+        : "Mohon persetujuannya untuk Error Report";
+    }
+
+    function getWhatsAppTimeGreeting(lang = "id", nowOverride = null, reportOrKind = "ER") {
+      return getWhatsAppApprovalGreeting(reportOrKind, lang);
     }
 
     function buildWhatsAppShortNote(report, lang = "id") {
@@ -2842,7 +2875,7 @@
       const submitterName = creator.fullName || (actor && actor.fullName) || report.createdBy || "-";
       const docNumber = String(report.docNumber || "-").trim();
       const shortNote = buildWhatsAppShortNote(report, lang);
-      const greeting = getWhatsAppTimeGreeting(lang, nowOverride);
+      const greeting = getWhatsAppApprovalGreeting(report, lang);
 
       if (isEn) {
         return [
@@ -3061,6 +3094,225 @@
       saveParafs(state.parafs);
       showToast(L("Paraf digital dihapus.", "Digital signature removed."), "info");
       render();
+    }
+
+    // =========================================================================
+    // AUTOMATIC NOTIFICATIONS (MANAGER APPROVALS & NOTES)
+    // =========================================================================
+
+    function computeUserNotifications(reportsByUser, currentUser, readMap = {}, lang = "id") {
+      if (!currentUser) {
+        return { items: [], unreadCount: 0, totalCount: 0 };
+      }
+      const isEn = lang === "en";
+      const uname = String(currentUser.username || "").trim().toLowerCase();
+      const userRead = (readMap && typeof readMap === "object" && readMap[uname] && typeof readMap[uname] === "object")
+        ? readMap[uname]
+        : {};
+      const visibleReports = getVisibleReportsForUser(reportsByUser, currentUser);
+      const items = [];
+
+      for (const r of visibleReports) {
+        if (!r || !r.id) continue;
+        const normStatus = normalizeStatus(r.status, r.kind);
+        const notes = String(r.managerNotes || "").trim();
+        const hasNotes = notes.length > 0;
+        const isApproved = normStatus === "Disetujui" || normStatus === "Selesai";
+        const isRevision = normStatus === "Revisi";
+        const hasVerification = Boolean(String(r.verifiedAt || "").trim() || String(r.verifiedBy || "").trim());
+
+        if (!isApproved && !isRevision && !hasNotes && !hasVerification) {
+          continue;
+        }
+
+        const verifiedAt = String(r.verifiedAt || "").trim();
+        const timestamp = verifiedAt || String(r.updatedAt || r.submittedAt || r.createdAt || "").trim();
+        const signature = `${r.id}::${normStatus}::${verifiedAt}::${notes}`;
+        const isRead = Boolean(userRead[signature]);
+        const isBa = r.kind === "BA";
+        const docTypeLabel = isBa
+          ? (isEn ? "Accountability Report" : "Berita Acara")
+          : (isEn ? "Error Report" : "Error Report");
+
+        let title = "";
+        if (isApproved && hasNotes) {
+          title = isEn ? "Approved with Manager Notes" : "Disetujui dengan Catatan Manajer";
+        } else if (isApproved) {
+          title = isEn ? "Approved by Manager" : "Disetujui Manajer";
+        } else if (isRevision && hasNotes) {
+          title = isEn ? "Revision Requested with Notes" : "Perlu Revisi & Catatan Manajer";
+        } else if (isRevision) {
+          title = isEn ? "Returned for Revision" : "Dikembalikan untuk Revisi";
+        } else if (hasNotes) {
+          title = isEn ? "Manager Added a Note" : "Catatan Baru dari Manajer";
+        } else {
+          title = isEn ? "Verified by Manager" : "Diverifikasi Manajer";
+        }
+
+        const dateOnly = timestamp ? timestamp.slice(0, 10) : String(r.dateReport || "");
+        const dateLabel = dateOnly ? formatDateByLang(dateOnly, lang) : "-";
+
+        items.push({
+          id: r.id,
+          signature,
+          owner: String(r.createdBy || currentUser.username || "").trim(),
+          ownerName: String(r.createdByName || r.createdBy || "").trim(),
+          kind: r.kind || "ER",
+          docTypeLabel,
+          docNumber: String(r.docNumber || "-").trim(),
+          status: normStatus,
+          statusLabel: tStatusShort(normStatus, lang),
+          hasNotes,
+          managerNotes: notes,
+          verifiedBy: String(r.verifiedBy || "").trim(),
+          timestamp,
+          dateLabel,
+          isApproved,
+          isRevision,
+          isRead,
+          title,
+        });
+      }
+
+      items.sort((a, b) => {
+        const cmp = String(b.timestamp || "").localeCompare(String(a.timestamp || ""));
+        if (cmp !== 0) return cmp;
+        return String(b.docNumber || "").localeCompare(String(a.docNumber || ""));
+      });
+
+      const unreadCount = items.filter((it) => !it.isRead).length;
+      return { items, unreadCount, totalCount: items.length };
+    }
+
+    function markNotificationSignatureRead(readMap, username, signature) {
+      const uname = String(username || "").trim().toLowerCase();
+      if (!uname || !signature) return readMap && typeof readMap === "object" ? { ...readMap } : {};
+      const next = readMap && typeof readMap === "object" ? { ...readMap } : {};
+      next[uname] = { ...(next[uname] || {}), [signature]: new Date().toISOString() };
+      return next;
+    }
+
+    function markAllNotificationsRead(readMap, username, items) {
+      const uname = String(username || "").trim().toLowerCase();
+      if (!uname) return readMap && typeof readMap === "object" ? { ...readMap } : {};
+      const next = readMap && typeof readMap === "object" ? { ...readMap } : {};
+      const bucket = { ...(next[uname] || {}) };
+      const nowIso = new Date().toISOString();
+      for (const it of Array.isArray(items) ? items : []) {
+        if (it && it.signature) {
+          bucket[it.signature] = nowIso;
+        }
+      }
+      next[uname] = bucket;
+      return next;
+    }
+
+    function renderNotificationBellWidget(notifData) {
+      const summary = notifData || { items: [], unreadCount: 0, totalCount: 0 };
+      const unread = Number(summary.unreadCount) || 0;
+      const items = Array.isArray(summary.items) ? summary.items : [];
+      const isOpen = Boolean(state.showNotificationPanel);
+      const badgeText = unread > 99 ? "99+" : String(unread);
+      const bellTitle = unread > 0
+        ? L(`Notifikasi (${unread} belum dibaca)`, `Notifications (${unread} unread)`)
+        : L("Notifikasi Persetujuan & Catatan", "Approval & Note Notifications");
+
+      return `
+        <div id="notification-wrapper" class="relative shrink-0">
+          <button type="button" id="btn-notifications" aria-label="${escapeHtml(bellTitle)}" title="${escapeHtml(bellTitle)}"
+            aria-expanded="${isOpen ? "true" : "false"}" aria-haspopup="true"
+            class="sim-btn relative inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-xl border border-white/25 bg-white/10 text-white hover:bg-white/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-white/40">
+            <svg class="w-4 h-4 shrink-0 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+            </svg>
+            ${unread > 0 ? `
+              <span id="notif-badge-count" class="pointer-events-none absolute -top-1.5 -right-1.5 inline-flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white font-mono text-[10px] font-bold leading-none shadow-sm ring-2 ring-[#1E3A8A] dark:ring-slate-900">
+                ${escapeHtml(badgeText)}
+              </span>
+            ` : ""}
+          </button>
+
+          ${isOpen ? `
+            <div id="notification-panel" role="region" aria-label="${L("Daftar Notifikasi", "Notification List")}"
+              class="sim-modal-panel sim-surface-card fixed sm:absolute left-4 right-4 sm:left-auto sm:right-0 top-[62px] sm:top-full sm:mt-2 sm:w-96 max-h-[75vh] flex flex-col bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-[#E2E8F0] dark:border-slate-800 rounded-2xl shadow-2xl z-50 overflow-hidden">
+              <div class="px-4 py-3 border-b border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between gap-2 bg-[#F8FAFC] dark:bg-slate-950/60 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="font-display text-xs sm:text-sm font-bold text-slate-900 dark:text-white">${L("Notifikasi", "Notifications")}</span>
+                  ${unread > 0 ? `
+                    <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 font-mono text-[10px] font-semibold">
+                      ${unread} ${L("baru", "new")}
+                    </span>
+                  ` : ""}
+                </div>
+                ${unread > 0 ? `
+                  <button type="button" id="btn-mark-all-notifs-read"
+                    class="text-[11px] font-semibold text-[#1E3A8A] dark:text-blue-300 hover:underline whitespace-nowrap shrink-0">
+                    ${L("Tandai dibaca", "Mark all read")}
+                  </button>
+                ` : ""}
+              </div>
+
+              <div class="overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 flex-1">
+                ${items.length === 0 ? `
+                  <div class="px-5 py-8 text-center">
+                    <div class="mx-auto w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mb-2.5">
+                      <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+                        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+                      </svg>
+                    </div>
+                    <p class="text-xs font-medium text-slate-600 dark:text-slate-300">${L("Belum ada notifikasi.", "No notifications yet.")}</p>
+                    <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-1">${L("Persetujuan dan catatan Manajer akan muncul otomatis di sini.", "Manager approvals and notes will appear here automatically.")}</p>
+                  </div>
+                ` : items.map((it) => {
+                  const iconTone = it.isApproved
+                    ? "bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-300 border-teal-200 dark:border-teal-800"
+                    : (it.isRevision
+                      ? "bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+                      : "bg-blue-50 dark:bg-blue-950/60 text-[#1E3A8A] dark:text-blue-300 border-blue-200 dark:border-blue-800");
+                  const iconSvg = it.isApproved
+                    ? `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>`
+                    : (it.isRevision
+                      ? `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><circle cx="12" cy="16" r="0.6" fill="currentColor"/></svg>`
+                      : `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`);
+                  return `
+                    <button type="button"
+                      data-notif-open="${escapeHtml(it.id)}"
+                      data-notif-owner="${escapeHtml(it.owner)}"
+                      data-notif-sig="${escapeHtml(it.signature)}"
+                      class="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors flex items-start gap-3 ${it.isRead ? "opacity-75" : "bg-blue-50/45 dark:bg-blue-950/25"}">
+                      <div class="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${iconTone}">
+                        ${iconSvg}
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-xs font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(it.title)}</span>
+                          ${!it.isRead ? `<span class="w-2 h-2 rounded-full bg-[#1E3A8A] dark:bg-blue-400 shrink-0" aria-hidden="true"></span>` : ""}
+                        </div>
+                        <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span class="font-mono font-medium text-slate-700 dark:text-slate-200">${escapeHtml(it.docNumber)}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>${escapeHtml(it.docTypeLabel)}</span>
+                        </div>
+                        ${it.hasNotes ? `
+                          <p class="mt-1.5 text-[11px] text-slate-700 dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 rounded-lg px-2.5 py-1.5 line-clamp-2">
+                            “${escapeHtml(it.managerNotes)}”
+                          </p>
+                        ` : ""}
+                        <div class="mt-1.5 flex items-center justify-between gap-2 text-[10.5px] text-slate-400 dark:text-slate-500">
+                          <span class="truncate">${it.verifiedBy ? escapeHtml(it.verifiedBy) : escapeHtml(it.statusLabel)}</span>
+                          <span class="shrink-0">${escapeHtml(it.dateLabel)}</span>
+                        </div>
+                      </div>
+                    </button>
+                  `;
+                }).join("")}
+              </div>
+            </div>
+          ` : ""}
+        </div>
+      `;
     }
 
     // =========================================================================
@@ -5591,6 +5843,8 @@
         profile: L("Profil Pengguna & Paraf Digital", "User Profile & Digital Signature"),
       };
 
+      const notifData = computeUserNotifications(state.reportsByUser, u, state.notificationReadMap, state.lang);
+
       return `
         <div id="app-shell" class="min-h-screen flex flex-col">
           <!-- Sticky Top Bar Paling Atas (Corporate Navy #1E3A8A): Logo di Kiri sejajar Deretan Tombol di Kanan -->
@@ -5606,16 +5860,9 @@
               </div>
             </div>
 
-            <!-- Pojok Kanan Atas: Laporan Kesalahan - Berita Acara - Gelap/Terang - Translate - Keluar -->
+            <!-- Pojok Kanan Atas: Notifikasi - Gelap/Terang - Translate - Keluar -->
             <div id="top-right-actions" class="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 sm:gap-2 shrink-0">
-              <button type="button" id="btn-top-new-er"
-                class="sim-btn px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:py-2 sm:text-xs font-semibold bg-white text-[#1E3A8A] hover:bg-blue-50 dark:bg-[#1E3A8A] dark:text-white dark:hover:bg-[#172554] rounded-xl whitespace-nowrap shrink-0">
-                ${L("+ Laporan Kesalahan", "+ Error Report")}
-              </button>
-              <button type="button" id="btn-top-new-ba"
-                class="sim-btn px-2.5 py-1.5 text-[11px] sm:px-3.5 sm:py-2 sm:text-xs font-medium bg-white/10 hover:bg-white/20 text-white border border-white/25 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 rounded-xl whitespace-nowrap shrink-0">
-                ${L("+ Berita Acara", "+ Accountability Report")}
-              </button>
+              ${renderNotificationBellWidget(notifData)}
               ${renderThemeToggleButton("!px-2.5 !py-1.5 !text-[11px] sm:!px-3 sm:!py-2 sm:!text-xs", true)}
               ${renderLangToggleButton("!px-2 !py-1.5 sm:!px-2.5 sm:!py-2", true)}
               <button type="button" id="btn-logout"
@@ -6042,6 +6289,39 @@
     // Delegated Click Events
     document.addEventListener("click", function (e) {
       const target = e.target;
+      const clickedOutsideNotif = state.showNotificationPanel && !target.closest("#notification-wrapper");
+      if (clickedOutsideNotif) {
+        state.showNotificationPanel = false;
+      }
+
+      // Notification Bell Toggle & Actions
+      if (target.closest("#btn-notifications")) {
+        state.showNotificationPanel = !state.showNotificationPanel;
+        state._animateView = false;
+        render();
+        return;
+      }
+
+      if (target.closest("#btn-mark-all-notifs-read") && state.currentUser) {
+        const notifData = computeUserNotifications(state.reportsByUser, state.currentUser, state.notificationReadMap, state.lang);
+        state.notificationReadMap = markAllNotificationsRead(state.notificationReadMap, state.currentUser.username, notifData.items);
+        saveNotificationReadMap(state.notificationReadMap);
+        state._animateView = false;
+        render();
+        return;
+      }
+
+      const notifItemBtn = target.closest("[data-notif-open]");
+      if (notifItemBtn && state.currentUser) {
+        const reportId = notifItemBtn.getAttribute("data-notif-open");
+        const owner = notifItemBtn.getAttribute("data-notif-owner");
+        const sig = notifItemBtn.getAttribute("data-notif-sig");
+        state.notificationReadMap = markNotificationSignatureRead(state.notificationReadMap, state.currentUser.username, sig);
+        saveNotificationReadMap(state.notificationReadMap);
+        state.showNotificationPanel = false;
+        openReportEditor(reportId, owner);
+        return;
+      }
 
       // Theme Toggle
       if (target.closest("#btn-toggle-theme")) {
@@ -6105,6 +6385,7 @@
         state.managerVerifyModal = null;
         state.submitConfirmModal = null;
         state.lastSubmittedWhatsApp = null;
+        state.showNotificationPanel = false;
         state.showLoginPassword = false;
         state._animateView = true;
         saveSession(null);
@@ -6116,6 +6397,7 @@
         state.managerVerifyModal = null;
         state.submitConfirmModal = null;
         state.lastSubmittedWhatsApp = null;
+        state.showNotificationPanel = false;
         state.activeNav = "profile";
         state.viewMode = "list";
         state.draft = null;
@@ -6144,31 +6426,10 @@
         state.viewMode = "list";
         state.draft = null;
         state.lastSubmittedWhatsApp = null;
+        state.showNotificationPanel = false;
         state.filterSearch = "";
         state.passwordError = "";
         state.userManageError = "";
-        state._animateView = true;
-        render();
-        return;
-      }
-
-      // Top Bar Quick Create
-      if (target.closest("#btn-top-new-er")) {
-        state.activeNav = "er";
-        state.draft = createEmptyErrorReport();
-        state.viewMode = "editor";
-        state.editorTab = "form";
-        state.lastSubmittedWhatsApp = null;
-        state._animateView = true;
-        render();
-        return;
-      }
-      if (target.closest("#btn-top-new-ba")) {
-        state.activeNav = "ba";
-        state.draft = createEmptyBeritaAcara();
-        state.viewMode = "editor";
-        state.editorTab = "form";
-        state.lastSubmittedWhatsApp = null;
         state._animateView = true;
         render();
         return;
@@ -6394,6 +6655,10 @@
 
       // Lock Guard for Staff on ER/BA row mutations
       if (!isManagerRole(state.currentUser) && state.draft && isReportLockedForStaff(state.draft)) {
+        if (clickedOutsideNotif) {
+          state._animateView = false;
+          render();
+        }
         return;
       }
 
@@ -6546,6 +6811,11 @@
         state.draft.archivedDocs.splice(idx, 1);
         render();
         return;
+      }
+
+      if (clickedOutsideNotif) {
+        state._animateView = false;
+        render();
       }
     });
 
@@ -7069,11 +7339,15 @@
       moveAccountRowInGroup,
       insertErrorReportRowAfter,
       submitReportToManager,
+      getWhatsAppApprovalGreeting,
       getWhatsAppTimeGreeting,
       buildWhatsAppShortNote,
       buildManagerWhatsAppMessage,
       buildManagerWhatsAppUrl,
       openWhatsAppUrl,
+      computeUserNotifications,
+      markNotificationSignatureRead,
+      markAllNotificationsRead,
       unlockReportToRevision,
       getStaffRevisionCounts,
       extractErrorReportMonth,
